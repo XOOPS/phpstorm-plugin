@@ -22,7 +22,7 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
     private val sibling = Regex("""(['"])(?:\./)?(header|footer)\.php\1""")
     private val rooted = Regex("""(?:XOOPS_ROOT_PATH|__DIR__)\s*\.\s*(['"])/(?:header|footer)\.php\1""")
     private val modulePath = Regex("""^XOOPS_ROOT_PATH\s*\.\s*(['"])/modules/([\w-]+)/([\w./-]+)\1""")
-    private val parentPath = Regex("""^(['"])((?:\.\./)+)(?=[\w.-])""")
+    private val parentPath = Regex("""^__DIR__\s*\.\s*(['"])/((?:\.\./)+)(?=[\w.-])""")
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = IncludeVisitor(holder)
 
@@ -32,6 +32,10 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
             val keyword = include.firstChild ?: return
             val word = keyword.text
             val arg = Php.unwrap(include.argument) ?: return
+            anchoredParentPath(arg)?.let {
+                report(arg, it)
+                return
+            }
             val module = localModulePath(arg)
             if (!standalone(include)) {
                 if (module != null) report(arg, module)
@@ -42,7 +46,7 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
             val path = when {
                 local != null && include.containingFile.virtualFile?.parent?.findChild("$local.php")?.isDirectory == false -> "__DIR__ . '/$local.php'"
                 rooted.matches(arg.text) -> arg.text
-                else -> module ?: anchor(arg)
+                else -> module
             }
             if (path != null) {
                 updatePath(include, arg, path, module != null)
@@ -56,7 +60,7 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
 
         private fun updatePath(include: Include, arg: PsiElement, path: String, module: Boolean) {
             val word = include.firstChild?.text ?: return
-            val required = keywordFor(word, arg.text, path, module)
+            val required = if (!module || word.endsWith("_once", true)) "require_once" else "require"
             val start = arg.textRange.startOffset - include.textRange.startOffset
             val space = if (start == word.length) " " else ""
             val updated = include.text.replaceRange(start, start + arg.textLength, path)
@@ -68,7 +72,7 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
             if (reference is MethodReference || reference.name !in setOf("file_exists", "is_file")) return
             val arg = Php.unwrap(reference.parameters.singleOrNull()) ?: return
             if (skipConvention(reference.containingFile)) return
-            val path = localModulePath(arg) ?: checkedParentPath(arg) ?: return
+            val path = localModulePath(arg) ?: anchoredParentPath(arg) ?: return
             report(arg, path)
         }
 
@@ -79,22 +83,6 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
 
     private fun standalone(include: Include) =
         include.parent is Statement && include.parent.text.trimEnd(';', ' ', '\t') == include.text
-
-    private fun checkedParentPath(arg: PsiElement): String? {
-        val path = anchor(arg) ?: return null
-        val includes = PsiTreeUtil.findChildrenOfType(arg.containingFile, Include::class.java)
-        // A value-producing include keeps its original path, so its existence check must too.
-        if (includes.any { !standalone(it) && Php.unwrap(it.argument)?.text == arg.text }) return null
-        return path
-    }
-
-    private fun keywordFor(word: String, original: String, path: String, module: Boolean): String = when {
-        rooted.matches(original) || sibling.matches(original.replaceFirst(parentPath, "$1")) -> "require_once"
-        module || path.contains("/mainfile.php") || path.contains("/include/cp_header.php") ||
-            path.contains("/language/") || path.contains("/include/functions.php") ->
-            if (word.endsWith("_once", true)) "require_once" else "require"
-        else -> word
-    }
 
     /** A copied module can otherwise include files from the original installation. */
     private fun localModulePath(arg: PsiElement): String? {
@@ -127,12 +115,12 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
         else -> "dirname(__DIR__, $depth)"
     }
 
-    private fun anchor(arg: PsiElement): String? {
-        if (arg !is StringLiteralExpression && arg !is ConcatenationExpression) return null
-        val path = arg.text
-        val prefix = parentPath.find(path) ?: return null
-        val depth = prefix.groupValues[2].count { it == '/' }
-        val base = baseDirectory(depth)
-        return "$base . ${path.first()}/" + path.drop(prefix.value.length)
+    /** Bare ../ paths depend on the caller's working directory. Only simplify explicit __DIR__ paths. */
+    private fun anchoredParentPath(arg: PsiElement): String? {
+        if (arg !is ConcatenationExpression) return null
+        val prefix = parentPath.find(arg.text) ?: return null
+        val (quote, parents) = prefix.destructured
+        val base = baseDirectory(parents.count { it == '/' })
+        return "$base . $quote/" + arg.text.drop(prefix.value.length)
     }
 }

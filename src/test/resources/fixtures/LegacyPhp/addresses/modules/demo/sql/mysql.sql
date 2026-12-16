@@ -9,3 +9,5 @@ CREATE TABLE demo_codes (cid varchar(20), pid varchar(20), title varchar(255)) E
 CREATE TABLE rigid (id INT) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 ROW_FORMAT=FIXED;
 CREATE TABLE packed (id INT) ENGINE=MyISAM ROW_FORMAT='PAGE';
 CREATE TABLE dynamic_rows (id INT) ENGINE=MyISAM ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4;
+CREATE TABLE blocked (id INT, KEY(id)) ENGINE=MyISAM KEY_BLOCK_SIZE=1024;
+CREATE TABLE blocked_index (id INT, KEY(id) key_block_size = 16) ENGINE=MyISAM;

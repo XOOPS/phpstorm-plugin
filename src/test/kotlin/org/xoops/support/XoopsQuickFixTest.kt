@@ -322,6 +322,10 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
         check(XoopsSuperglobalInspection(), "Superglobal/keyed", "modules/demo/include/ajax.php", 14,
             "Re", "modules/demo/include/ajax.after.php", remaining = 1)
 
+    fun testSuperglobalExtract() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/extract.php", 3,
+            "Remove redundant isset()", "modules/demo/admin/extract.after.php", remaining = 2)
+
     fun testSuperglobalWritesViaGlobals() =
         check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/globals.php", 4,
             "Remove redundant isset()", "modules/demo/admin/globals.after.php", remaining = 2)
@@ -822,8 +826,11 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     fun testReturnGuardIsAGuard() =
         check(XoopsRootPathGuardInspection(), "RootPathGuard/throwguard", "modules/demo/include/welcome.php", 0)
 
+    fun testIncludedBootstrapKeepsWorkingDirectory() =
+        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/include/bootstrap.php", 0)
+
     fun testIncludeOnceHeader() =
-        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/view.php", 10,
+        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/view.php", 8,
             "Replace with ", "modules/demo/view.after.php")
 
     // A reference assignment and its handler spelling must be one batch edit.
@@ -893,8 +900,8 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
             "Extract the query", "modules/demo/nested.after.php", remaining = 2)
 
     fun testAddressesEngine() =
-        checkBatch(XoopsInstallSqlInspection(), "LegacyPhp/addresses", "modules/demo/sql/mysql.sql", 7,
-            "Use InnoDB", "modules/demo/sql/mysql.after.sql", remaining = 3)
+        checkBatch(XoopsInstallSqlInspection(), "LegacyPhp/addresses", "modules/demo/sql/mysql.sql", 9,
+            "Use InnoDB", "modules/demo/sql/mysql.after.sql", remaining = 5)
 
     fun testAddressesTreeDropdown() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/tree.php", 1,
@@ -919,6 +926,14 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     fun testCarDealerOptions() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/options.php", 8,
             "Replace with ", "modules/demo/options.after.php", remaining = 5)
+
+    fun testGlobalHelperWriteInAnotherFunction() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/globalHelper.php", 1,
+            "Replace with ", "modules/demo/globalHelper.php", remaining = 1)
+
+    fun testGlobalHelperWriteAfterHeader() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/globalHeader.php", 1,
+            "Replace with ", "modules/demo/globalHeader.php", remaining = 1)
 
     fun testUnsetModuleHelper() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/unset.php", 1,

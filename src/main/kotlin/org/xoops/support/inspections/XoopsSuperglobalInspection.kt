@@ -689,6 +689,8 @@ private class RemoveSuperglobalCheckFix : XoopsFix() {
                 PsiTreeUtil.findChildrenOfType(body, StringLiteralExpression::class.java).any { '\n' in it.text }) return null
             // An assignment later in the file can run before a function containing this guard.
             val inFunction = Php.enclosingFunction(variable) != null
+            val limit = if (inFunction) Int.MAX_VALUE else variable.textOffset
+            if (Php.calls(variable.containingFile, "extract").any { mayExtract(it, variable.name, limit) }) return null
             val names = setOf(variable.name)
             val changed = PsiTreeUtil.findChildrenOfType(variable.containingFile, Variable::class.java).any {
                 if (!inFunction && it.textOffset >= variable.textOffset) return@any false
@@ -697,6 +699,21 @@ private class RemoveSuperglobalCheckFix : XoopsFix() {
                     !XoopsSuperglobalInspection.Rewrite.bareReadable(it)
             }
             return branch.takeUnless { changed }
+        }
+
+        private fun mayExtract(call: FunctionReference, name: String, limit: Int): Boolean {
+            if (call is MethodReference) return false
+            val fn = Php.enclosingFunction(call)
+            if (fn == null && call.textOffset >= limit) return false
+            if (fn != null && !Php.importsGlobal(fn, name)) return false
+            val flags = call.parameters.getOrNull(1)?.text?.removePrefix("\\")
+            if (flags == "EXTR_SKIP") return false
+            val input = call.parameters.firstOrNull() as? ArrayCreationExpression ?: return true
+            if (flags != null && flags != "EXTR_OVERWRITE" || "..." in input.text) return true
+            return input.hashElements.any {
+                val key = it.key as? StringLiteralExpression
+                key == null || key.contents == name || '$' in key.contents || '\\' in key.contents
+            }
         }
     }
 }

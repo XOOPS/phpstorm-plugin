@@ -22,7 +22,7 @@ the fix loads object nodes and renders an <code>XoopsObjectTree</code> select. T
 Review the generated markup. Global trees and path or child lookups require manual conversion.</p>
 <p>When the module helper is available, replace <code>xoops_getModuleOption()</code> with
 <code>$helper-&gt;getConfig($key, false)</code> for the same module. The missing-key fallback stays false.
-The fix skips a helper or directory variable that has been unset.
+The fix skips invalidated helpers and directory variables, including writes through <code>global</code> in another function.
 A separate action uses the current module when the old call omitted the directory.</p>
 <p>For standalone <code>xoops_setCacheTime()</code> calls on a recognized XOOPS template,
 the fix sets <code>cache_lifetime</code> for positive seconds and turns caching off for zero or negative

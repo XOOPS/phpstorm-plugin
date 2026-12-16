@@ -18,3 +18,7 @@ echo "include '../sample.php';";
 if (is_file(('../config.php'))) {
     $config = include '../config.php';
 }
+include __DIR__ . '/../../mainfile.php';
+if (file_exists(__DIR__ . '/../language/' . $lang) && is_file(__DIR__ . '/../optional.php')) {
+    include __DIR__ . '/../optional.php';
+}

@@ -30,7 +30,11 @@ Use **Inspect Code** on a module to preview changes in batches, or **Alt+Enter**
 
 The **Optional HTML output and native escaping migration** inspection is off by default.
 Enable it under **Settings → Editor → Inspections → XOOPS** and check rendered pages after
-changing escaping or HTML void tags.
+changing escaping or HTML void tags. Escaping uses the site character set and preserves XOOPS
+entity handling. Invalid byte sequences become replacement characters.
+
+Bare `../` paths stay relative to the working directory. The path fix simplifies parent paths
+already based on `__DIR__`. Review installer tables that specify `KEY_BLOCK_SIZE` manually.
 
 The `XoopsObjectTree` conversion covers a single ordered `makeMySelBox()` dropdown inside a function.
 The installer schema must confirm integer keys. Review shared trees manually. Check the

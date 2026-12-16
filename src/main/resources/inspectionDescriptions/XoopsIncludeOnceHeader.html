@@ -4,13 +4,12 @@
 <body>
 <p>Use <code>require_once</code> for module headers and footers. A verified sibling file uses
 <code>__DIR__</code>. A core path keeps <code>XOOPS_ROOT_PATH</code>.</p>
-<p>Parent paths in standalone includes and file checks use <code>dirname(__DIR__)</code>
-with the appropriate depth. Confirm the intended directory and whether the file is mandatory.
-A missing required file stops the request.</p>
+<p>Includes and file checks can simplify <code>__DIR__ . '/../file.php'</code> to
+<code>dirname(__DIR__) . '/file.php'</code>. Bare <code>../</code> paths stay relative to the working directory.</p>
 <p>For a copied module the fix can anchor its own includes and file checks to the current directory
 when the path matches the declared module name and the target exists locally.</p>
-<p>Bootstrap files and verified module paths use <code>require</code> or <code>require_once</code>.
-Optional parent paths and includes used as values keep the original keyword.
+<p>Verified module paths use <code>require</code> or <code>require_once</code>.
+Parent paths and includes used as values keep the original keyword.
 Bare headers and footers without a local file keep their existing search path. Only the keyword
 changes to <code>include_once</code> or <code>require_once</code>.</p>
 </body>

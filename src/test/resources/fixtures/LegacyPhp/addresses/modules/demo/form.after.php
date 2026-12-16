@@ -8,3 +8,4 @@ class PartForm {
         $this->limit = $helper->getConfig('maxsize', false);
     }
 }
+function localHelper() { $helper = null; }

@@ -15,6 +15,7 @@ import com.jetbrains.php.lang.psi.elements.ControlStatement
 import com.jetbrains.php.lang.psi.elements.Declare
 import com.jetbrains.php.lang.psi.elements.Function
 import com.jetbrains.php.lang.psi.elements.FunctionReference
+import com.jetbrains.php.lang.psi.elements.Global
 import com.jetbrains.php.lang.psi.elements.GroupStatement
 import com.jetbrains.php.lang.psi.elements.If
 import com.jetbrains.php.lang.psi.elements.Include
@@ -202,6 +203,11 @@ object Php {
 
     fun enclosingFunction(element: PsiElement): Function? =
         PsiTreeUtil.getParentOfType(element, Function::class.java)
+
+    fun importsGlobal(function: Function, name: String): Boolean =
+        PsiTreeUtil.findChildrenOfType(function, Global::class.java).any { declaration ->
+            enclosingFunction(declaration) == function && declaration.variables.any { it.name == name }
+        }
 
     fun isCall(element: PsiElement?, vararg names: String): Boolean =
         element is FunctionReference && element.name?.let { n -> names.any { it.equals(n, true) } } == true

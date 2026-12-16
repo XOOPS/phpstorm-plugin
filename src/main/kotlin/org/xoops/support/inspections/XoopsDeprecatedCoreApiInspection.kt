@@ -232,11 +232,13 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
     ): List<AssignmentExpression>? {
         val writes = mutableListOf<AssignmentExpression>()
         for (variable in PsiTreeUtil.findChildrenOfType(file, Variable::class.java)) {
-            if (variable.textOffset >= limit) continue
+            if (variable.name !in names && variable.name != "GLOBALS") continue
+            val fn = Php.enclosingFunction(variable)
+            // A function declared below the lookup can have run before it.
+            if (fn == null && variable.textOffset >= limit) continue
             if (XoopsSuperglobalInspection.mayWriteGlobal(variable, names)) return null
             if (variable.name !in names) continue
-            val fn = Php.enclosingFunction(variable)
-            if (fn != null && fn != scope) continue
+            if (fn != null && fn != scope && !Php.importsGlobal(fn, variable.name)) continue
             var target: PsiElement = variable
             while (target.parent is ParenthesizedExpression) target = target.parent
             val parent = target.parent

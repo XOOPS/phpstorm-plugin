@@ -22,8 +22,12 @@ class XoopsHtmlOutputInspection : XoopsInspection() {
                 if (reference.name !in setOf("htmlSpecialChars", "makeTboxData4Show", "makeTboxData4Edit") ||
                     skipConvention(reference.containingFile)) return
                 val arg = reference.singleSanitizerArgument() ?: return
-                holder.registerProblem(reference, "XOOPS: replace \$myts->${reference.name}() with htmlspecialchars() after reviewing entities and charset",
-                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, "\\htmlspecialchars((string) ($arg), \\ENT_QUOTES | \\ENT_SUBSTITUTE, 'UTF-8')", family = "Use PHP htmlspecialchars()"))
+                val charset = "\\defined('_CHARSET') ? \\_CHARSET : 'UTF-8'"
+                val escaped = "\\htmlspecialchars((string) ($arg), \\ENT_QUOTES | \\ENT_SUBSTITUTE, $charset)"
+                // XOOPS restores ampersands first, then protects non-breaking space entities.
+                val replacement = "\\str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], $escaped)"
+                holder.registerProblem(reference, "XOOPS: replace \$myts->${reference.name}() with PHP escaping and XOOPS entity handling",
+                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, replacement, family = "Use PHP htmlspecialchars()"))
             }
 
             override fun visitPhpStringLiteralExpression(literal: StringLiteralExpression) {

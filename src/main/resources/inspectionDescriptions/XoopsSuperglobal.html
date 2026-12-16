@@ -12,7 +12,7 @@ gets its own message: it changes what every later reader sees, <code>Xmf\Request
 <p>Use <b>Remove redundant isset() around the request array</b> for a standalone
 <code>if (isset($_GET))</code> or <code>if (isset($_POST))</code> block. The action keeps the
 body and its comments. The fix skips compound conditions, alternative branches and arrays that may have
-been reassigned or unset, including through <code>$GLOBALS</code>.</p>
+been reassigned or unset, including through <code>$GLOBALS</code> or <code>extract()</code>.</p>
 <p>Not inspected: Protector (the request firewall rewrites the raw superglobals before XOOPS boots), the core installer and upgrader (they run before the
 xoops_lib path is known, so <code>Xmf\Request</code> cannot load) and, like
 every security rule, test trees (<code>tests/</code>, <code>test/</code>, <code>testdata/</code>, <code>fixtures/</code>).</p>

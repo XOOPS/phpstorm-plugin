@@ -8,3 +8,4 @@ class PartForm {
         $this->limit = \xoops_getModuleOption('maxsize');
     }
 }
+function localHelper() { $helper = null; }
