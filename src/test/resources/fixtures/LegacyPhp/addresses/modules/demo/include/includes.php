@@ -8,3 +8,5 @@ if (file_exists(XOOPS_ROOT_PATH . '/modules/demo/include/' . $name)) {
 }
 include 'header.php';
 include_once 'footer.php';
+require 'footer.php';
+require_once 'header.php';

@@ -23,7 +23,7 @@ class XoopsHtmlOutputInspection : XoopsInspection() {
                     skipConvention(reference.containingFile)) return
                 val arg = reference.singleSanitizerArgument() ?: return
                 holder.registerProblem(reference, "XOOPS: replace \$myts->${reference.name}() with htmlspecialchars() after reviewing entities and charset",
-                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, "\\htmlspecialchars($arg, \\ENT_QUOTES | \\ENT_SUBSTITUTE, 'UTF-8')", family = "Use PHP htmlspecialchars()"))
+                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, "\\htmlspecialchars((string) ($arg), \\ENT_QUOTES | \\ENT_SUBSTITUTE, 'UTF-8')", family = "Use PHP htmlspecialchars()"))
             }
 
             override fun visitPhpStringLiteralExpression(literal: StringLiteralExpression) {

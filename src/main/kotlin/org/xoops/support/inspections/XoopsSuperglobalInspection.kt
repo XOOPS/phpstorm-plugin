@@ -354,7 +354,7 @@ class XoopsSuperglobalInspection : XoopsInspection() {
             }
 
             /** A bare `$_POST` that is only read: `foreach`, an argument, `count()`, `empty()`, an assignment's right side. */
-            fun bareReadable(variable: Variable): Boolean {
+            fun bareReadable(variable: PsiElement): Boolean {
                 var node: PsiElement = variable
                 while (node.parent is ParenthesizedExpression) node = node.parent
                 val p = node.parent
@@ -636,6 +636,15 @@ class XoopsSuperglobalInspection : XoopsInspection() {
 
         fun literalKey(access: ArrayAccessExpression): String? = Rewrite.literalKey(access)
 
+        /** A dynamic key may alias any global. Updating one array member does not unset the array. */
+        internal fun mayWriteGlobal(variable: Variable, names: Set<String>): Boolean {
+            if (variable.name != "GLOBALS") return false
+            val access = variable.parent as? ArrayAccessExpression ?: return false
+            if (access.value != variable || access.parent is PhpIsset) return false
+            val key = literalKey(access)
+            return (key == null || key in names) && !Rewrite.bareReadable(access)
+        }
+
         /** `Request` when `use Xmf\Request;` is in scope for this element's namespace, else the FQN. */
         fun requestClass(context: PsiElement): String {
             val namespace = PsiTreeUtil.getParentOfType(context, PhpNamespace::class.java)
@@ -680,10 +689,12 @@ private class RemoveSuperglobalCheckFix : XoopsFix() {
                 PsiTreeUtil.findChildrenOfType(body, StringLiteralExpression::class.java).any { '\n' in it.text }) return null
             // An assignment later in the file can run before a function containing this guard.
             val inFunction = Php.enclosingFunction(variable) != null
+            val names = setOf(variable.name)
             val changed = PsiTreeUtil.findChildrenOfType(variable.containingFile, Variable::class.java).any {
-                it.name == variable.name && (inFunction || it.textOffset < variable.textOffset) &&
-                    it.parent !is PhpIsset &&
-                    it.parent !is ArrayAccessExpression && !XoopsSuperglobalInspection.Rewrite.bareReadable(it)
+                if (!inFunction && it.textOffset >= variable.textOffset) return@any false
+                if (XoopsSuperglobalInspection.mayWriteGlobal(it, names)) return@any true
+                it.name == variable.name && it.parent !is PhpIsset && it.parent !is ArrayAccessExpression &&
+                    !XoopsSuperglobalInspection.Rewrite.bareReadable(it)
             }
             return branch.takeUnless { changed }
         }

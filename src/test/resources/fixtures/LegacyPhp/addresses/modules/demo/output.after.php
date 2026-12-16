@@ -1,8 +1,8 @@
 <?php
 $myts = MyTextSanitizer::getInstance();
 $xoopsDB->exec($sql);
-$escaped = $xoopsDB->escape($input);
-$body = $xoopsDB->escape($text);
+$escaped = $GLOBALS['xoopsDB']->escape($input);
+$body = $GLOBALS['xoopsDB']->escape($text);
 function addresses_save($value) { global $myts; return $GLOBALS['xoopsDB']->escape($value); }
 echo $myts->displayTarea($text, 1);
 echo $myts->displayTarea($text,0);

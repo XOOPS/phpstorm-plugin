@@ -39,9 +39,8 @@ class XoopsIncludeOnceHeaderInspection : XoopsInspection() {
             }
             val local = sibling.matchEntire(arg.text)?.groupValues?.get(2)
             // A bare include may depend on include_path. Never invent a sibling.
-            if (local != null && include.containingFile.virtualFile?.parent?.findChild("$local.php")?.isDirectory != false) return
             val path = when {
-                local != null -> "__DIR__ . '/$local.php'"
+                local != null && include.containingFile.virtualFile?.parent?.findChild("$local.php")?.isDirectory == false -> "__DIR__ . '/$local.php'"
                 rooted.matches(arg.text) -> arg.text
                 else -> module ?: anchor(arg)
             }

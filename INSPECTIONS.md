@@ -105,8 +105,8 @@ HTML). `isset()` and a strict null comparison become `hasVar()`; `isset ? : 'd'`
 other read gets the byte-identical raw accessor `getVar(key, null, hash, 'none', MASK_ALLOW_RAW | MASK_NO_TRIM)`.
 `$_REQUEST` maps to the library's `'default'` hash. A separate batch action removes standalone
 `if (isset($_GET)) { ... }` and `if (isset($_POST)) { ... }` wrappers while retaining their bodies.
-The action skips arrays reassigned elsewhere in the file.
-It skips alternative branches, compound conditions, keyed checks and earlier direct resets of the array.
+The action skips alternative branches, compound conditions and keyed checks. It keeps guards when
+a write or `unset` could have changed the request array, including through `$GLOBALS`.
 
 ### XoopsLegacySuperglobal — $HTTP_POST_VARS and other removed superglobals
 `$HTTP_POST_VARS`, `$HTTP_GET_VARS` and the other long arrays were removed in PHP 5.4: the page reads null.
@@ -236,7 +236,8 @@ silently writes nothing. Hard-coded prefix: `xoops_`, `{prefix}` and `%s` are no
 (weak): no transactions, no row locks; InnoDB has supported FULLTEXT since MySQL 5.6. Not reported on the core
 installer schema under `install/sql/`. The fix changes `ENGINE=MyISAM` to `ENGINE=InnoDB` on straightforward
 module `CREATE TABLE` definitions without foreign keys. An `AUTO_INCREMENT` column must be the sole
-column of an explicit `PRIMARY KEY` clause. This affects fresh installations only.
+column of an explicit `PRIMARY KEY` clause. Unsupported row formats such as `ROW_FORMAT=FIXED` receive
+a warning only. The fix affects fresh installations only.
 
 ### XoopsUpdateCreatesTable — CREATE TABLE that no module update path creates
 XOOPS runs `sql/mysql.sql` only on a fresh install. When a site updates a module it already has, that file is not
@@ -295,6 +296,7 @@ Includes of a module's own files under `XOOPS_ROOT_PATH . '/modules/…'` can us
 The declared module name must match and the file or directory must exist locally. Bootstrap files and
 verified module paths use `require` or `require_once`. Optional parent paths and includes used as values
 keep their original keyword. Bare headers and footers without a sibling keep their existing search path.
+For those files the fix only changes `include` or `require` to the corresponding `_once` keyword.
 Check the intended base directory and whether the file is required. A missing required file stops the request.
 
 ### XoopsLegacyPhp — Legacy XOOPS module PHP conventions
@@ -318,7 +320,8 @@ Check the intended base directory and whether the file is required. A missing re
 Enable this inspection for HTML pages where PHP escaping is intended. Inspect Code and Alt+Enter offer
 `\htmlspecialchars()` with `ENT_QUOTES | ENT_SUBSTITUTE` and UTF-8
 for a single positional argument to `$myts->htmlSpecialChars()`, `makeTboxData4Show()` or `makeTboxData4Edit()`.
-Check ampersands, the character set and null inputs. Simple `br`, `hr`, `wbr` and recognized concatenated
+The fix casts the complete argument to a string first, including in strict mode.
+Check ampersands and the character set. Simple `br`, `hr`, `wbr` and recognized concatenated
 `meta` tags in echoed strings can drop their closing slash. Skip this change for XML and XHTML.
 
 ### XoopsLocalXoopsOption — $xoopsOption used as a local inside a function
@@ -495,7 +498,8 @@ positive seconds and `caching = 0` otherwise. The fix converts a computed durati
 Calls used as expressions are left for review.
 
 When a module or its sibling header initializes the matching `$helper`, `xoops_getModuleOption('key', $moduleDirName)`
-can become `$helper->getConfig('key', false)`. This preserves the missing-key fallback. A separate batch
+can become `$helper->getConfig('key', false)`. This preserves the missing-key fallback.
+The fix skips a helper or module directory variable that has been unset. A separate batch
 action assumes the current module for calls that omit the directory. Review this choice because the old
 function passes an empty directory in that case. Unknown and cross-module targets need manual review.
 
@@ -506,7 +510,8 @@ Shared trees, path lookup, child arrays and multiple consumers require manual co
 
 For `$myts->makeTareaData4Show($text)`, use `$myts->displayTarea($text, 1)` to keep the legacy HTML
 default. Explicit positional flags are preserved. On modern targets, `$myts->makeTboxData4Save($value)`
-and `$myts->makeTareaData4Save($value)` use `$xoopsDB->escape($value)` or `$GLOBALS['xoopsDB']->escape($value)` inside a function.
+and `$myts->makeTareaData4Save($value)` use `$GLOBALS['xoopsDB']->escape($value)` so the connection
+is available even when a function includes the file.
 This escapes the value without adding surrounding SQL quotes.
 
 ### XoopsDoubleEncodedAmp — &amp;amp; inside a URL passed to header() / addItemButton()

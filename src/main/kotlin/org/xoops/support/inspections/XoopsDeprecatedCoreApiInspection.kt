@@ -19,6 +19,8 @@ import com.jetbrains.php.lang.psi.elements.Global
 import com.jetbrains.php.lang.psi.elements.Include
 import com.jetbrains.php.lang.psi.elements.MethodReference
 import com.jetbrains.php.lang.psi.elements.NewExpression
+import com.jetbrains.php.lang.psi.elements.ParenthesizedExpression
+import com.jetbrains.php.lang.psi.elements.PhpUnset
 import com.jetbrains.php.lang.psi.elements.StringLiteralExpression
 import com.jetbrains.php.lang.psi.elements.Variable
 import com.jetbrains.php.lang.psi.visitors.PhpElementVisitor
@@ -136,9 +138,8 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
                 if (first != null) {
                     when (key) {
                         "makeTboxData4Save", "makeTareaData4Save" -> if (XoopsCore.atLeast(reference.containingFile, XoopsCore.Version(2, 5, 12))) {
-                            val db = if (Php.enclosingFunction(reference) == null) "\$xoopsDB" else "\$GLOBALS['xoopsDB']"
                             report(reference, "XOOPS: $name() uses database escaping",
-                                ReplaceTextFix(reference.text, "$db->escape($first)"))
+                                ReplaceTextFix(reference.text, "\$GLOBALS['xoopsDB']->escape($first)"))
                             return true
                         }
                         "makeTareaData4Show" -> {
@@ -214,19 +215,35 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
             PsiManager.getInstance(file.project).findFile(sibling) as? PhpFile
         }.singleOrNull() ?: file
         val relevant = if (variable) setOf("helper", "moduleDirName") else setOf("helper")
-        fun assignments(php: PhpFile) = PsiTreeUtil.findChildrenOfType(php, AssignmentExpression::class.java).filter {
-            // Global writes after a function declaration can execute before the call.
-            (php != file || fn != null || it.textOffset < call.textOffset) &&
-                Php.variableName(it.variable) in relevant &&
-                (Php.enclosingFunction(it) == null || Php.enclosingFunction(it) == fn)
-        }
-        if (source != file && assignments(file).isNotEmpty()) return false
-        val writes = assignments(source)
+        // Global writes after a function declaration can execute before the call.
+        val limit = if (fn == null) call.textOffset else Int.MAX_VALUE
+        val local = helperAssignments(file, relevant, limit, fn) ?: return false
+        if (source != file && local.isNotEmpty()) return false
+        val writes = if (source == file) local else helperAssignments(source, relevant) ?: return false
         val statements = if (source == file) before else Php.topLevelStatements(source)
         if (writes.size != relevant.size || writes.any {
                 it.parent !in statements || it.parent.text != "${it.text};"
             }) return false
         return matchesModuleHelper(writes, root, source, variable)
+    }
+
+    private fun helperAssignments(
+        file: PhpFile, names: Set<String>, limit: Int = Int.MAX_VALUE, scope: PsiElement? = null,
+    ): List<AssignmentExpression>? {
+        val writes = mutableListOf<AssignmentExpression>()
+        for (variable in PsiTreeUtil.findChildrenOfType(file, Variable::class.java)) {
+            if (variable.textOffset >= limit) continue
+            if (XoopsSuperglobalInspection.mayWriteGlobal(variable, names)) return null
+            if (variable.name !in names) continue
+            val fn = Php.enclosingFunction(variable)
+            if (fn != null && fn != scope) continue
+            var target: PsiElement = variable
+            while (target.parent is ParenthesizedExpression) target = target.parent
+            val parent = target.parent
+            if (parent is PhpUnset) return null
+            if (parent is AssignmentExpression && parent.variable == target) writes.add(parent)
+        }
+        return writes
     }
 
     private fun matchesModuleHelper(

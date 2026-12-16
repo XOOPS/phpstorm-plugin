@@ -322,6 +322,14 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
         check(XoopsSuperglobalInspection(), "Superglobal/keyed", "modules/demo/include/ajax.php", 14,
             "Re", "modules/demo/include/ajax.after.php", remaining = 1)
 
+    fun testSuperglobalWritesViaGlobals() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/globals.php", 4,
+            "Remove redundant isset()", "modules/demo/admin/globals.after.php", remaining = 2)
+
+    fun testSuperglobalUnknownGlobalWrite() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/unknown.php", 2,
+            "Remove redundant isset()", "modules/demo/admin/unknown.php", remaining = 2)
+
     fun testSuperglobalRemovesStandaloneIssetWrappers() =
         check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/gen.php", 9,
             "Remove redundant isset()", "modules/demo/admin/gen.after.php", remaining = 7)
@@ -851,8 +859,8 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
         val constructors = batch(XoopsLegacyPhpInspection(), "index", 17)
         assertEquals(2, constructors.count { it.fixes!!.single().familyName == "Type the XOOPS handler database parameter" })
         batch(XoopsDeprecatedCoreApiInspection(), "tree", 1)
-        val html = batch(XoopsHtmlOutputInspection(), "html", 5)
-        assertEquals(3, html.count { it.fixes!!.single().familyName == "Use PHP htmlspecialchars()" })
+        val html = batch(XoopsHtmlOutputInspection(), "html", 8)
+        assertEquals(6, html.count { it.fixes!!.single().familyName == "Use PHP htmlspecialchars()" })
         val handlers = batch(XoopsLegacyPhpInspection(), "handler", 7)
         val rename = handlers.first().fixes!!.single() as com.intellij.codeInspection.BatchQuickFix
         rename.applyFix(project, handlers.toTypedArray(), mutableListOf(), null)
@@ -861,7 +869,7 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     }
 
     fun testAddressesHtml() =
-        check(XoopsHtmlOutputInspection(), "LegacyPhp/addresses", "modules/demo/html.php", 5,
+        check(XoopsHtmlOutputInspection(), "LegacyPhp/addresses", "modules/demo/html.php", 8,
             "Replace with ", "modules/demo/html.after.php")
 
     fun testAddressesSanitizer() =
@@ -869,7 +877,7 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
             "Replace ", "modules/demo/output.after.php", remaining = 2)
 
     fun testAddressesLocalIncludes() =
-        check(XoopsIncludeOnceHeaderInspection(), "LegacyPhp/addresses", "modules/demo/include/includes.php", 4,
+        check(XoopsIncludeOnceHeaderInspection(), "LegacyPhp/addresses", "modules/demo/include/includes.php", 6,
             "Replace with ", "modules/demo/include/includes.after.php")
 
     fun testAddressesAppendedSql() =
@@ -885,8 +893,8 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
             "Extract the query", "modules/demo/nested.after.php", remaining = 2)
 
     fun testAddressesEngine() =
-        checkBatch(XoopsInstallSqlInspection(), "LegacyPhp/addresses", "modules/demo/sql/mysql.sql", 4,
-            "Use InnoDB", "modules/demo/sql/mysql.after.sql", remaining = 1)
+        checkBatch(XoopsInstallSqlInspection(), "LegacyPhp/addresses", "modules/demo/sql/mysql.sql", 7,
+            "Use InnoDB", "modules/demo/sql/mysql.after.sql", remaining = 3)
 
     fun testAddressesTreeDropdown() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/tree.php", 1,
@@ -911,6 +919,14 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     fun testCarDealerOptions() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/options.php", 8,
             "Replace with ", "modules/demo/options.after.php", remaining = 5)
+
+    fun testUnsetModuleHelper() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/unset.php", 1,
+            "Replace with ", "modules/demo/unset.php", remaining = 1)
+
+    fun testUnsetHeaderVariables() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/unsetHeader.php", 2,
+            "Replace with ", "modules/demo/unsetHeader.php", remaining = 2)
 
     fun testReassignedModuleHelper() =
         check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/reassigned.php", 1,

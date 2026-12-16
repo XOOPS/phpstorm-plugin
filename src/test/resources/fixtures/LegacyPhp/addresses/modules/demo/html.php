@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace Demo;
 $myts = MyTextSanitizer::getInstance();
 echo $myts->htmlSpecialChars($title);
@@ -14,3 +15,6 @@ echo $other->htmlSpecialChars($title);
 echo '<textarea><br /></textarea>';
 echo '<input value="<br />">';
 echo '<textarea>' . '<hr />' . '</textarea>';
+echo $myts->htmlSpecialChars(42);
+echo $myts->makeTboxData4Edit(null);
+echo $myts->makeTboxData4Show($title ?? 0);

@@ -3,8 +3,8 @@
 <head><title>XOOPS HTML output migration</title></head>
 <body>
 <p>Enable this inspection to use <b>Use PHP htmlspecialchars()</b> in Inspect Code or Alt+Enter on HTML pages.
-The replacement calls <code>\htmlspecialchars()</code> with <code>ENT_QUOTES | ENT_SUBSTITUTE</code> and UTF-8. PHP's <code>htmlspecialchars()</code> handles ampersands,
-the default character set and nulls differently from the XOOPS sanitizer. Review the output first.</p>
+The replacement casts the argument to a string before calling <code>\htmlspecialchars()</code> with <code>ENT_QUOTES | ENT_SUBSTITUTE</code> and UTF-8. PHP's <code>htmlspecialchars()</code> handles ampersands
+and the default character set differently from the XOOPS sanitizer. Review the output first.</p>
 <p>The tag fix removes self-closing slashes from simple line breaks, horizontal rules and
 recognized meta tags in PHP echo statements. Leave XML and XHTML unchanged.</p>
 </body>

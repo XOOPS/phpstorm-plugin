@@ -200,7 +200,17 @@ class XoopsInstallSqlInspection : LocalInspectionTool() {
     private val autoColumn = Regex("""(?i)[(,]\s*`?(\w+)`?\s+\w+[^,;]*?\bAUTO_INCREMENT\b""")
     private val primaryKey = Regex("""(?i)\bPRIMARY\s+KEY\s*\(\s*`?(\w+)`?\s*\)""")
 
-    private fun convertible(statement: String): Boolean {
+    private val unsupportedFormat = Regex(
+        """(?i)\bROW_FORMAT\b(?!\s*=?\s*['"]?(?:DEFAULT|DYNAMIC|COMPACT|REDUNDANT|COMPRESSED)\b)"""
+    )
+
+    private fun convertible(code: String, engineClause: MatchResult): Boolean {
+        if (!engineClause.value.startsWith("ENGINE", true)) return false
+        val start = code.lastIndexOf(';', engineClause.range.first) + 1
+        val end = code.indexOf(';', engineClause.range.last).let { if (it < 0) code.length else it }
+        val statement = code.substring(start, engineClause.range.first).trim()
+        val options = code.substring(engineClause.range.last + 1, end)
+        if (unsupportedFormat.containsMatchIn(options)) return false
         if (!statement.endsWith(')') || InstallSql.createTable.matchAt(statement, 0) == null ||
             foreignKey.containsMatchIn(statement)) return false
         if (!autoIncrement.containsMatchIn(statement)) return true
@@ -235,9 +245,7 @@ class XoopsInstallSqlInspection : LocalInspectionTool() {
                 if (XoopsPaths.moduleRoot(file.virtualFile) == null) return
                 for (m in engine.findAll(code)) {
                     val start = m.range.last + 1 - "MyISAM".length
-                    val startOfStatement = code.lastIndexOf(';', m.range.first) + 1
-                    val statement = code.substring(startOfStatement, m.range.first).trim()
-                    val fixes = if (m.value.startsWith("ENGINE", true) && convertible(statement)) {
+                    val fixes = if (convertible(code, m)) {
                         arrayOf(UseInnoDbFix())
                     } else emptyArray()
                     InstallSql.report(
