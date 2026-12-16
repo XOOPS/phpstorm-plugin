@@ -6,11 +6,13 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.util.PsiTreeUtil
+import com.jetbrains.php.lang.psi.elements.ClassReference
 import com.jetbrains.php.lang.psi.elements.If
 import com.jetbrains.php.lang.psi.elements.MethodReference
 import com.jetbrains.php.lang.psi.visitors.PhpElementVisitor
 import org.xoops.support.psi.Php
 import org.xoops.support.psi.XoopsCore
+import org.xoops.support.psi.XoopsPaths
 import org.xoops.support.psi.Php.SqlKind
 
 /**
@@ -29,9 +31,10 @@ class XoopsDeprecatedDbApiInspection : XoopsInspection() {
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
         return object : PhpElementVisitor() {
             override fun visitPhpMethodReference(reference: MethodReference) {
-                if (skipConvention(reference.containingFile)) return
                 val name = reference.name ?: return
+                if (name.equals("getInstance", true)) return checkFactory(holder, reference)
                 if (!"quoteString".equals(name, true) && !"queryF".equals(name, true)) return
+                if (skipConvention(reference.containingFile)) return
                 if (!Php.isDatabaseCall(reference)) return
                 when {
                     "quoteString".equals(name, true) -> holder.registerProblem(
@@ -45,6 +48,19 @@ class XoopsDeprecatedDbApiInspection : XoopsInspection() {
             }
         }
     }
+
+    private fun checkFactory(holder: ProblemsHolder, reference: MethodReference) {
+        val receiver = reference.classReference as? ClassReference ?: return
+        if (!receiver.fqn.equals("\\Database", true) || !legacyFactory.matches(reference.text)) return
+        val file = reference.containingFile
+        // Legacy comment callbacks sometimes have no other XOOPS identifier.
+        if (skip(file) || XoopsPaths.isThirdParty(file) ||
+            (!XoopsPaths.isXoopsCode(file) && XoopsPaths.moduleRoot(file.virtualFile) == null)) return
+        holder.registerProblem(reference, "XOOPS: Database::getInstance() is deprecated, use the database factory",
+            ProblemHighlightType.LIKE_DEPRECATED, ReplaceTextFix(reference.text, "\\XoopsDatabaseFactory::getDatabaseConnection()"))
+    }
+
+    private val legacyFactory = Regex("""\\?Database\s*::\s*getInstance\s*\(\s*\)""", RegexOption.IGNORE_CASE)
 
     private fun reportQueryF(holder: ProblemsHolder, reference: MethodReference) {
         val params = reference.parameters

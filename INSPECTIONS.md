@@ -1,6 +1,6 @@
 # XOOPS Support inspections
 
-Every inspection the plugin registers (52 in 1.0.0 Alpha 5), what it reports, what its quick-fix changes, and when it
+Every inspection the plugin registers (54 total), what it reports, what its quick-fix changes, and when it
 stays silent. All of them live under **Settings → Editor → Inspections → PHP → XOOPS** and can be switched off or
 re-levelled there; the levels below are the defaults. The same text, one page per inspection, is what PhpStorm shows
 in the inspection's description pane.
@@ -33,12 +33,12 @@ Conventions used throughout:
 | XoopsOrderBy | Warning | on | no | [Security](#security) |
 | XoopsPathContainment | Warning | on | no | [Security](#security) |
 | XoopsSmartyRequestEscape | Warning | on | yes | [Security](#security) |
-| XoopsSqlConcat | Warning | on | no | [Security](#security) |
+| XoopsSqlConcat | Warning | on | yes | [Security](#security) |
 | XoopsSuperglobal | Weak warning | on | yes | [Security](#security) |
 | XoopsUnserialize | Warning | on | yes | [Security](#security) |
 | XoopsWeakToken | Warning | on | yes | [Security](#security) |
 | XoopsDeprecatedDbApi | Warning | on | yes | [Database](#database) |
-| XoopsInstallSql | Warning | on | no | [Database](#database) |
+| XoopsInstallSql | Warning | on | yes | [Database](#database) |
 | XoopsQueryExec | Warning | on | yes | [Database](#database) |
 | XoopsResultSetGuard | Weak warning | on | yes | [Database](#database) |
 | XoopsSqlComment | Error | on | yes | [Database](#database) |
@@ -50,6 +50,8 @@ Conventions used throughout:
 | XoopsFormLoader | Warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsHandlerSignature | Error | on | no | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsHttpStatus | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
+| XoopsHtmlOutput | Weak warning | off | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
+| XoopsLegacyPhp | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsIncludeOnceHeader | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsIsFileAsset | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsLocalXoopsOption | Warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
@@ -58,7 +60,7 @@ Conventions used throughout:
 | XoopsRootPathGuard | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsSetcookie | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsStrictCalendarCast | Warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
-| XoopsUnlink | Weak warning | on | no | [Module files and bootstrap](#module-files-and-bootstrap) |
+| XoopsUnlink | Weak warning | on | yes | [Module files and bootstrap](#module-files-and-bootstrap) |
 | XoopsMissingRegisteredTemplate | Warning | on | yes | [Templates and Smarty](#templates-and-smarty) |
 | XoopsSmarty5Api | Warning | on | yes | [Templates and Smarty](#templates-and-smarty) |
 | XoopsSmarty5TemplatePrep | Weak warning | **off** | no | [Templates and Smarty](#templates-and-smarty) |
@@ -101,8 +103,10 @@ or an `XOBJ_DTYPE_ARRAY` field; `getInt()` for `(int)`, `intval()` or arithmetic
 comparison, `switch` or array key; `getText()` for concatenation, `echo`, string functions and text fields (it keeps
 HTML). `isset()` and a strict null comparison become `hasVar()`; `isset ? : 'd'` and `?? 'd'` keep the default. Every
 other read gets the byte-identical raw accessor `getVar(key, null, hash, 'none', MASK_ALLOW_RAW | MASK_NO_TRIM)`.
-`$_REQUEST` maps to the library's `'default'` hash. The batch run offers three buttons: reads only, reads and
-`isset()`, everything.
+`$_REQUEST` maps to the library's `'default'` hash. A separate batch action removes standalone
+`if (isset($_GET)) { ... }` and `if (isset($_POST)) { ... }` wrappers while retaining their bodies.
+The action skips alternative branches, compound conditions and keyed checks. It keeps guards when
+a write or `unset` could have changed the request array, including through `$GLOBALS` or `extract()`.
 
 ### XoopsLegacySuperglobal — $HTTP_POST_VARS and other removed superglobals
 `$HTTP_POST_VARS`, `$HTTP_GET_VARS` and the other long arrays were removed in PHP 5.4: the page reads null.
@@ -111,7 +115,9 @@ other read gets the byte-identical raw accessor `getVar(key, null, hash, 'none',
 ### XoopsSqlConcat — Request value concatenated into SQL
 `$_GET['id']`, `$_POST[…]`, `$_REQUEST[…]` or `Request::getString()` concatenated into the SQL that reaches `query()`,
 `exec()` or `queryF()`, with no `quote()`, `(int)` or `intval()` around it. The `$sql` variable is followed back to
-its assignment in the same block. Report only: the right fix (quote, cast or allow-list) depends on the column.
+its assignment in the same block. For a matching ID comparison at the end of
+a `sprintf()` format using `%u`, the fix changes `\Xmf\Request::getText('aid', '', 'GET')` to
+`\Xmf\Request::getInt('aid', 0, 'GET')`. Review the column type and the zero default. Other inputs need manual review.
 
 ### XoopsOrderBy — ORDER BY built from getSort()/getOrder() or the request
 `' ORDER BY ' . $criteria->getSort()` concatenates whatever `setSort()` received; `setSort(Request::getString('sort'))`
@@ -175,11 +181,14 @@ the page. Without `|escape` that is reflected XSS.
 
 ## Database
 
-### XoopsDeprecatedDbApi — Deprecated database API (queryF, quoteString)
+### XoopsDeprecatedDbApi — Deprecated database API
+The global `Database::getInstance()` without arguments becomes `\XoopsDatabaseFactory::getDatabaseConnection()`.
+This also works in a module callback whose only link to XOOPS is the module manifest.
+
 `queryF()` and `quoteString()` are deprecated. `queryF()` is the forced-write alias and delegates to `exec()`;
 `query()` refuses a mutation on a GET request. Only a XOOPS database receiver is checked, never an application wrapper
 and never inside a database class.
-**Fix:** follows the SQL, resolved through a single local `$sql = …` assignment when needed: `exec()` for a write,
+**Fix:** follows the SQL, including consecutive `.=` appends and `sprintf($sql, ...)` in the same block. Use `exec()` for a write,
 `query()` for a read, no rewrite when the SQL cannot be resolved. A call inside `if ($force)` is a write by intent.
 
 ### XoopsQueryExec — Mutating SQL passed to query() instead of exec()
@@ -196,6 +205,10 @@ positive check in the enclosing `if` / `while` condition, an early-exit `if (!$d
 preceding statement (until the handle is reassigned; `break` / `continue` count), a check in the same expression
 (`isResultSet($r) && … ? fetch($r) : false`), and a handle the function receives as a parameter. A fetch inside
 `if (!$db->isResultSet($r)) { … }` is a reversed condition and gets its own message, as does `fetchArray($db->query())`.
+A standalone assignment such as `list($count) = $xoopsDB->fetchRow($xoopsDB->query($sql));` can extract
+the query into a fresh variable and guard it before fetching. The fix also recognizes `$GLOBALS['xoopsDB']`.
+For `fetchArray(query(...), MYSQLI_ASSOC) or exit(...)` it drops the redundant mode and uses the existing exit
+on both query failure and a missing row. Other conditional expressions stay unchanged.
 A legacy guard (`if (!$r)`, `if (!$r = query())`, `false === $r`) is a weak note.
 **Fix:** inserts an early return that keeps the enclosing function's failure contract (`[]`, `0`, `false`, `null`,
 `return;` for void), never a throw; a legacy guard is rewritten in place to `isResultSet()`. On a core older than
@@ -221,7 +234,10 @@ Rules on the file the installer runs, chosen as for XoopsSqlFileComment above. `
 table being created, never the REFERENCES target, so the key dangles; a plain INSERT fails with 1452, an INSERT IGNORE
 silently writes nothing. Hard-coded prefix: `xoops_`, `{prefix}` and `%s` are not installer tokens. `ENGINE=MyISAM`
 (weak): no transactions, no row locks; InnoDB has supported FULLTEXT since MySQL 5.6. Not reported on the core
-installer schema under `install/sql/`. Report only.
+installer schema under `install/sql/`. The fix changes `ENGINE=MyISAM` to `ENGINE=InnoDB` on straightforward
+module `CREATE TABLE` definitions without foreign keys. An `AUTO_INCREMENT` column must be the sole
+column of an explicit `PRIMARY KEY` clause. Tables with `KEY_BLOCK_SIZE` or an unsupported row format
+such as `ROW_FORMAT=FIXED` receive a warning only. The fix affects fresh installations only.
 
 ### XoopsUpdateCreatesTable — CREATE TABLE that no module update path creates
 XOOPS runs `sql/mysql.sql` only on a fresh install. When a site updates a module it already has, that file is not
@@ -272,10 +288,41 @@ of an `if` / `else` renders once.
 **Fix:** deletes the statement, Alt+Enter only, and only for the `admin_header.php` case when `$xoopsOption` does
 not change on the way to the second call.
 
-### XoopsIncludeOnceHeader — include of header.php / footer.php instead of include_once
-`include` or `require` of `header.php` / `footer.php` without the `_once` form. When the same request reaches the
-core header twice through different include paths, PHP stops with a "cannot redeclare" fatal.
-**Fix:** renames the keyword to `include_once` / `require_once`.
+### XoopsIncludeOnceHeader — Module header, footer and relative include paths
+Use `require_once __DIR__ . '/header.php'` for a sibling header and keep `XOOPS_ROOT_PATH` for the
+core header or footer. Includes, `file_exists()` and `is_file()` can simplify `__DIR__ . '/../../mainfile.php'`
+to `dirname(__DIR__, 2) . '/mainfile.php'`. Bare `../` paths stay relative to the working directory.
+Includes of a module's own files under `XOOPS_ROOT_PATH . '/modules/…'` can use the current copy's directory.
+The declared module name must match and the file or directory must exist locally. Verified module paths
+use `require` or `require_once`. Parent paths and includes used as values
+keep their original keyword. Bare headers and footers without a sibling keep their existing search path.
+For those files the fix only changes `include` or `require` to the corresponding `_once` keyword.
+Check the intended base directory and whether the file is required. A missing required file stops the request.
+
+### XoopsLegacyPhp — Legacy XOOPS module PHP conventions
+- Drop obsolete reference assignments for `MyTextSanitizer::getInstance()` and `xoops_getHandler()`.
+  Correct the function spelling. For any direct `xoops_getHandler()` assignment, Inspect Code and Alt+Enter preview
+  a rename from `_handler` or `_h` to `Handler`, regardless of suffix case. For example,
+  `$group_perm_handler` becomes `$groupPermHandler` and `$user_h` becomes `$userHandler`.
+  The plugin skips collisions, including two different old names that would become the same variable.
+- Convert parsed short echo openings such as `<? echo $title; ?>` to `<?php echo $title; ?>`.
+  Keep `<?=` intact. Quote the unresolved `sitename` key in `$xoopsConfig[sitename]` for PHP 8.
+- For a handler forwarding `$db` to its parent, check constructor callers before using Inspect Code or Alt+Enter to accept
+  `\XoopsDatabase $db`. A persistable handler with an existing null default keeps `?\XoopsDatabase $db = null`.
+- Use `$GLOBALS['xoopsOption']['template_main']` for script-level assignments, including scripts loaded
+  inside a function. Set the template before the core header. A change of scope cannot undo earlier output.
+- Use `($result = $xoopsDB->query($sql)) || exit()` so the assignment retains the result.
+  A standalone `exec()` needs no parentheses. The same rule handles `or $eh->show(...)`. A direct `while` assignment from `fetchArray()` gets an
+  explicit `false !==` check only on a known XOOPS 2.5.12 or newer target. Older wrappers may return null.
+- Upgrade `http://www.xoops.org/` links in PHP comments and strings to HTTPS.
+
+### XoopsHtmlOutput — Optional HTML output and native escaping migration
+Enable this inspection for HTML pages where PHP escaping is intended. Inspect Code and Alt+Enter offer
+`\htmlspecialchars()` with `ENT_QUOTES | ENT_SUBSTITUTE` and the XOOPS `_CHARSET` (UTF-8 fallback)
+for a single positional argument to `$myts->htmlSpecialChars()`, `makeTboxData4Show()` or `makeTboxData4Edit()`.
+The fix casts the input to a string and preserves XOOPS handling of ampersands and non-breaking spaces.
+Invalid byte sequences become replacement characters. Simple `br`, `hr`, `wbr` and recognized concatenated
+`meta` tags in echoed strings can drop their closing slash. Skip this change for XML and XHTML.
 
 ### XoopsLocalXoopsOption — $xoopsOption used as a local inside a function
 `$xoopsOption['template_main'] = 'x.tpl'` inside a function or method writes a local array unless the function
@@ -296,9 +343,10 @@ A handler extending `XoopsPersistableObjectHandler` / `XoopsObjectHandler` must 
 because adding `&` also requires `return $var;` instead of `return [];`.
 
 ### XoopsFileHeader — File header docblock without @license
-Module PHP files open with a docblock carrying `@copyright` and `@license`. A file that already has a leading comment
-without the tag (third-party MIT / GPL prose) is only noted, never rewritten.
-**Fix:** offered only for a file with no leading comment at all, and never for a `"<?php …"` string literal.
+The header action inserts the XOOPS credit and warranty notice, GPL 2.0 or later licence and team author.
+Ordinary comments remain in place. Existing copyright, licence or author notices in the file head prevent insertion.
+Check that the attribution applies to the file. Use **Add strict_types=1 and XOOPS file header** only when
+the file should also enable strict scalar calls. Existing strict mode declarations are preserved.
 
 ### XoopsSetcookie — setcookie() instead of xoops_setcookie()
 `xoops_setcookie()` takes the same arguments and applies the site-wide SameSite / domain policy. Not reported inside
@@ -324,7 +372,11 @@ another file of the same request is not seen.
 (directly or through a variable), its `isLink()` when `getPathname()` (the link itself) is unlinked, and
 `if (false === file_put_contents($p, …)) return;` all count. A check behind an unrelated `&&` does not, nor does
 `isFile()` before `getPath()` (the containing directory) or `isLink()` before `getRealPath()` (the link's target).
-Report only.
+The **Guard unlink() with is_file()** action wraps a standalone, single-argument call in an
+`if (\is_file($path))` block. It keeps existing `@` suppression and evaluates a computed path once
+in a fresh variable. Calls used as values or inside conditions need manual review.
+Use this action for regular files. It skips dangling symbolic links and cannot guarantee that a
+file still exists at deletion time.
 
 ### XoopsIsFileAsset — file_exists() / is_readable() accepts a directory before a file read
 `file_exists($x)` and `is_readable($x)` are true for a directory. When the condition's body then includes `$x` or reads
@@ -440,6 +492,27 @@ docblocks) plus pre-2.5 idioms that still surface in old modules: `XoopsTree`, `
 use instead. The UNICODE dtypes are never renamed: they decide how stored rows are decoded.
 **Fix:** a rename, only where the replacement takes the same arguments (`destoryVars` → `destroyVars`,
 `parent::XoopsObject()` → `parent::__construct()`, `assign_by_ref` → `assignByRef`).
+
+On a recognized `XoopsTpl` object, a standalone `xoops_setCacheTime()` call uses `cache_lifetime` for
+positive seconds and `caching = 0` otherwise. The fix converts a computed duration to an integer once.
+Calls used as expressions are left for review.
+
+When a module or its sibling header initializes the matching `$helper`, `xoops_getModuleOption('key', $moduleDirName)`
+can become `$helper->getConfig('key', false)`. This preserves the missing-key fallback.
+The fix skips invalidated variables, including writes through `global` in another function. A separate batch
+action assumes the current module for calls that omit the directory. Review this choice because the old
+function passes an empty directory in that case. Unknown and cross-module targets need manual review.
+
+For a function-local `XoopsTree` with one ordered `makeMySelBox()` call, the dropdown fix changes the loader,
+queries the ID, parent and title at the point of use, builds `XoopsObject` nodes and renders the
+`XoopsObjectTree` select. The active `sql/mysql.sql` must declare integer ID and parent columns.
+Shared trees, path lookup, child arrays and multiple consumers require manual conversion.
+
+For `$myts->makeTareaData4Show($text)`, use `$myts->displayTarea($text, 1)` to keep the legacy HTML
+default. Explicit positional flags are preserved. On modern targets, `$myts->makeTboxData4Save($value)`
+and `$myts->makeTareaData4Save($value)` use `$GLOBALS['xoopsDB']->escape($value)` so the connection
+is available even when a function includes the file.
+This escapes the value without adding surrounding SQL quotes.
 
 ### XoopsDoubleEncodedAmp — &amp;amp; inside a URL passed to header() / addItemButton()
 `header('Location: …')` and `ModuleAdmin::addItemButton()` take a raw URL: `renderButton()` escapes it and `header()`

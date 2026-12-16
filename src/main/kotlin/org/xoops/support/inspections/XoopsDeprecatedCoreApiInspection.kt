@@ -1,20 +1,34 @@
 package org.xoops.support.inspections
 
 import com.intellij.codeInspection.LocalQuickFix
+import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
+import com.intellij.psi.PsiManager
+import com.intellij.psi.util.PsiTreeUtil
+import com.jetbrains.php.lang.psi.PhpFile
+import com.jetbrains.php.lang.psi.elements.AssignmentExpression
 import com.jetbrains.php.lang.psi.elements.ClassReference
 import com.jetbrains.php.lang.psi.elements.ConstantReference
 import com.jetbrains.php.lang.psi.elements.FunctionReference
+import com.jetbrains.php.lang.psi.elements.Global
 import com.jetbrains.php.lang.psi.elements.Include
 import com.jetbrains.php.lang.psi.elements.MethodReference
 import com.jetbrains.php.lang.psi.elements.NewExpression
+import com.jetbrains.php.lang.psi.elements.ParenthesizedExpression
+import com.jetbrains.php.lang.psi.elements.PhpUnset
 import com.jetbrains.php.lang.psi.elements.StringLiteralExpression
-import com.intellij.psi.util.PsiTreeUtil
+import com.jetbrains.php.lang.psi.elements.Variable
 import com.jetbrains.php.lang.psi.visitors.PhpElementVisitor
+import org.xoops.support.fix.Edits
+import org.xoops.support.fix.XoopsFix
 import org.xoops.support.psi.Php
+import org.xoops.support.psi.XoopsCore
+import org.xoops.support.psi.XoopsPaths
 
 /**
  * Core APIs the 2.7.4 tree marks `@deprecated` (list generated from the real
@@ -32,7 +46,9 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
                 if (skipConvention(reference.containingFile)) return
                 val name = reference.name ?: return
                 val advice = classes[name] ?: return
-                report(reference, "XOOPS: $name is deprecated — $advice")
+                val fixes = if (name == "XoopsTree" && ObjectTreeSelectFix.conversion(reference) != null)
+                    arrayOf(ObjectTreeSelectFix()) else emptyArray()
+                report(reference, "XOOPS: $name is deprecated — $advice", *fixes)
             }
 
             override fun visitPhpConstantReference(constantReference: ConstantReference) {
@@ -80,8 +96,12 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
                 }
                 val entry = functions.entries.firstOrNull { it.key.equals(name, true) } ?: return
                 val (advice, replacement) = entry.value
-                val fixes = if (replacement != null) arrayOf<LocalQuickFix>(RenameCallFix(entry.key, replacement)) else emptyArray()
-                report(reference, "XOOPS: ${entry.key}() is deprecated — $advice", *fixes)
+                val fix = when {
+                    entry.key == "xoops_getModuleOption" -> moduleOptionFix(reference)
+                    replacement != null -> RenameCallFix(entry.key, replacement)
+                    else -> null
+                }
+                report(reference, "XOOPS: ${entry.key}() is deprecated — $advice", *listOfNotNull(fix).toTypedArray())
             }
 
             override fun visitPhpMethodReference(reference: MethodReference) {
@@ -97,12 +117,45 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
                     return
                 }
                 val entry = methods.entries.firstOrNull { it.key.equals(name, true) } ?: return
+                if (entry.key == "xoops_setCacheTime" && CacheTimeFix.supports(reference)) {
+                    report(reference, "XOOPS: xoops_setCacheTime() is deprecated, set cache_lifetime or disable caching", CacheTimeFix())
+                    return
+                }
+                if (receiver == "\$myts" && reference.text.startsWith("\$myts->$name(") &&
+                    reportSanitizer(reference, entry.key)) return
                 val (advice, replacement) = entry.value
                 // The sanitiser family takes extra flags the replacement does not: rename only the one-argument form.
                 val sanitiser = entry.key.startsWith("make") || entry.key.startsWith("oops")
-                val sameArity = !sanitiser || reference.parameters.size <= 1
+                val sameArity = !sanitiser || reference.parameters.singleOrNull()?.let(Php::isPositional) == true
                 val fixes = if (replacement != null && sameArity) arrayOf<LocalQuickFix>(RenameCallFix(entry.key, replacement)) else emptyArray()
                 report(reference, "XOOPS: ${entry.key}() is deprecated — $advice", *fixes)
+            }
+
+            private fun reportSanitizer(reference: MethodReference, key: String): Boolean {
+                val name = reference.name ?: return false
+                val args = reference.parameters
+                val first = reference.singleSanitizerArgument()
+                if (first != null) {
+                    when (key) {
+                        "makeTboxData4Save", "makeTareaData4Save" -> if (XoopsCore.atLeast(reference.containingFile, XoopsCore.Version(2, 5, 12))) {
+                            report(reference, "XOOPS: $name() uses database escaping",
+                                ReplaceTextFix(reference.text, "\$GLOBALS['xoopsDB']->escape($first)"))
+                            return true
+                        }
+                        "makeTareaData4Show" -> {
+                            report(reference, "XOOPS: preserve the legacy HTML flag with displayTarea(\$text, 1)",
+                                ReplaceTextFix(reference.text, "\$myts->displayTarea($first, 1)"))
+                            return true
+                        }
+                    }
+                }
+                if (key == "makeTareaData4Show" && args.size in 2..4 &&
+                    args.all(Php::isPositional)) {
+                    report(reference, "XOOPS: use displayTarea() with the explicit HTML flag",
+                        RenameCallFix(name, "displayTarea"))
+                    return true
+                }
+                return false
             }
 
             /** `xoops_load('cache')`: the core maps the short name and logs a deprecation on every load. */
@@ -123,6 +176,95 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
             private fun report(element: PsiElement, message: String, vararg fixes: LocalQuickFix) =
                 holder.registerProblem(element, message, ProblemHighlightType.LIKE_DEPRECATED, *fixes)
         }
+    }
+
+    private val header = Regex("""__DIR__\s*\.\s*(['"])/(header|admin_header)\.php\1""")
+    private val optionKey = Regex("""(['"])[a-zA-Z_]\w*\1""")
+
+    private fun moduleOptionFix(call: FunctionReference): LocalQuickFix? {
+        val args = call.parameters
+        if (args.size !in 1..2 || !optionKey.matches(args[0].text) ||
+            !call.text.removePrefix("\\").startsWith("xoops_getModuleOption(", true)) return null
+        val file = call.containingFile as? PhpFile ?: return null
+        val root = XoopsPaths.moduleRoot(file.virtualFile) ?: return null
+        val dirname = args.getOrNull(1)
+        val variable = dirname?.text == "\$moduleDirName"
+        if (dirname != null && !variable && dirname.text !in setOf("'${root.name}'", "\"${root.name}\"")) return null
+
+        if (!hasModuleHelper(file, call, root, variable)) return null
+        // The legacy lookup returned false for a missing key. XMF defaults to null.
+        val family = if (dirname == null) "Use the current module's getConfig() for an omitted module name"
+            else "Replace xoops_getModuleOption() with the module helper's getConfig()"
+        return ReplaceTextFix(call.text, "\$helper->getConfig(${args[0].text}, false)", family = family)
+    }
+
+    private fun hasModuleHelper(file: PhpFile, call: FunctionReference, root: VirtualFile, variable: Boolean): Boolean {
+        // Only a visible helper for this module can replace the explicit directory argument.
+        val fn = Php.enclosingFunction(call)
+        if (fn != null) {
+            val statement = Php.statementInBlock(call) ?: return false
+            if (variable || Php.previousStatements(statement).filterIsInstance<Global>().none {
+                    it.variables.any { v -> v.name == "helper" }
+                }) return false
+        }
+        val before = Php.topLevelStatements(file).filter { it.textRange.endOffset <= call.textRange.startOffset }
+        val source = before.mapNotNull { statement ->
+            val include = statement.firstChild as? Include ?: return@mapNotNull null
+            val path = header.matchEntire(Php.unwrap(include.argument)?.text.orEmpty()) ?: return@mapNotNull null
+            val sibling = file.virtualFile.parent.findChild(path.groupValues[2] + ".php") ?: return@mapNotNull null
+            PsiManager.getInstance(file.project).findFile(sibling) as? PhpFile
+        }.singleOrNull() ?: file
+        val relevant = if (variable) setOf("helper", "moduleDirName") else setOf("helper")
+        // Global writes after a function declaration can execute before the call.
+        val limit = if (fn == null) call.textOffset else Int.MAX_VALUE
+        val local = helperAssignments(file, relevant, limit, fn) ?: return false
+        if (source != file && local.isNotEmpty()) return false
+        val writes = if (source == file) local else helperAssignments(source, relevant) ?: return false
+        val statements = if (source == file) before else Php.topLevelStatements(source)
+        if (writes.size != relevant.size || writes.any {
+                it.parent !in statements || it.parent.text != "${it.text};"
+            }) return false
+        return matchesModuleHelper(writes, root, source, variable)
+    }
+
+    private fun helperAssignments(
+        file: PhpFile, names: Set<String>, limit: Int = Int.MAX_VALUE, scope: PsiElement? = null,
+    ): List<AssignmentExpression>? {
+        val writes = mutableListOf<AssignmentExpression>()
+        for (variable in PsiTreeUtil.findChildrenOfType(file, Variable::class.java)) {
+            if (variable.name !in names && variable.name != "GLOBALS") continue
+            val fn = Php.enclosingFunction(variable)
+            // A function declared below the lookup can have run before it.
+            if (fn == null && variable.textOffset >= limit) continue
+            if (XoopsSuperglobalInspection.mayWriteGlobal(variable, names)) return null
+            if (variable.name !in names) continue
+            if (fn != null && fn != scope && !Php.importsGlobal(fn, variable.name)) continue
+            var target: PsiElement = variable
+            while (target.parent is ParenthesizedExpression) target = target.parent
+            val parent = target.parent
+            if (parent is PhpUnset) return null
+            if (parent is AssignmentExpression && parent.variable == target) writes.add(parent)
+        }
+        return writes
+    }
+
+    private fun matchesModuleHelper(
+        writes: List<AssignmentExpression>, root: VirtualFile, source: PhpFile, variable: Boolean,
+    ): Boolean {
+        val helper = writes.singleOrNull { Php.variableName(it.variable) == "helper" }?.value as? MethodReference ?: return false
+        val type = (helper.classReference as? ClassReference)?.fqn
+        if (!type.equals("\\XoopsModules\\${root.name}\\Helper", true) || helper.name != "getInstance" ||
+            helper.parameters.isNotEmpty()) return false
+        if (variable) {
+            val value = writes.singleOrNull { Php.variableName(it.variable) == "moduleDirName" }?.value ?: return false
+            val expected = when (source.virtualFile.parent) {
+                root -> "basename(__DIR__)"
+                root.findChild("admin") -> "basename(dirname(__DIR__))"
+                else -> return false
+            }
+            if (value.text.replace("\\", "").replace(" ", "") != expected) return false
+        }
+        return true
     }
 
     companion object {
@@ -250,8 +392,55 @@ class XoopsDeprecatedCoreApiInspection : XoopsInspection() {
             "xoops_setCaching" to ("set the property: \$tpl->caching" to null),
             "xoops_setCompileDir" to ("set the property: \$tpl->compile_dir" to null),
             "xoops_setCacheDir" to ("set the property: \$tpl->cache_dir" to null),
-            "xoops_setCacheTime" to ("set the property: \$tpl->cache_lifetime" to null),
+            "xoops_setCacheTime" to ("set cache_lifetime for positive values or disable caching for zero and negative values" to null),
             "xoops_canUpdateFromFile" to ("read the property: \$tpl->compile_check" to null),
         )
     }
+}
+
+/** XoopsTpl casts the argument to int and disables caching for nonpositive values. */
+private class CacheTimeFix : XoopsFix() {
+    override fun getFamilyName() = "Replace xoops_setCacheTime() with XOOPS template properties"
+
+    override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
+        val call = descriptor.psiElement as? MethodReference ?: return
+        if (!supports(call)) return
+        val receiver = call.classReference?.text ?: return
+        val value = call.parameters.singleOrNull()?.text ?: "0"
+        val seconds = value.toIntOrNull()?.takeIf { it.toString() == value }
+        val code = when {
+            seconds == null -> {
+                val lifetime = Php.freshVariable(call, "cacheLifetime")
+                val indent = Php.lineIndent(call)
+                val step = if ('\t' in indent) "\t" else "    "
+                "$lifetime = (int) ($value);\n" +
+                    "${indent}if ($lifetime > 0) {\n$indent$step$receiver->cache_lifetime = $lifetime;\n" +
+                    "$indent} else {\n$indent$step$receiver->caching = 0;\n$indent}"
+            }
+            seconds > 0 -> "$receiver->cache_lifetime = $value;"
+            else -> "$receiver->caching = 0;"
+        }
+        Edits.replace(project, call.parent, code)
+    }
+
+    companion object {
+        fun supports(call: MethodReference): Boolean {
+            if (!Php.isCall(call, "xoops_setCacheTime")) return false
+            val receiver = call.classReference ?: return false
+            val statement = Php.statementInBlock(call) ?: return false
+            if (call.parent != statement || statement.text != "${call.text};" || call.parameters.size > 1) return false
+            val arg = call.parameters.singleOrNull()
+            if (arg != null && !Php.isPositional(arg)) return false
+            if (call.text != "${receiver.text}->${call.name}(${arg?.text.orEmpty()})") return false
+            if (receiver.text in setOf("\$xoopsTpl", "\$GLOBALS['xoopsTpl']", "\$GLOBALS[\"xoopsTpl\"]")) return true
+            val init = (receiver as? Variable)?.let(Php::resolveAssignment) as? NewExpression ?: return false
+            return init.classReference?.fqn.equals("\\XoopsTpl", true)
+        }
+    }
+}
+
+internal fun MethodReference.singleSanitizerArgument(): String? {
+    if (PsiTreeUtil.getParentOfType(this, StringLiteralExpression::class.java) != null) return null
+    val arg = parameters.singleOrNull()?.takeIf(Php::isPositional)?.text ?: return null
+    return arg.takeIf { text == "\$myts->$name($arg)" }
 }

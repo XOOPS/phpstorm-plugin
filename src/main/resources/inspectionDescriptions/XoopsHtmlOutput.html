@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><title>XOOPS HTML output migration</title></head>
+<body>
+<p>Enable this inspection to use <b>Use PHP htmlspecialchars()</b> in Inspect Code or Alt+Enter on HTML pages.
+The replacement casts the input to a string, calls <code>\htmlspecialchars()</code> with
+<code>ENT_QUOTES | ENT_SUBSTITUTE</code> and applies the XOOPS ampersand and non-breaking space rules.
+It uses <code>_CHARSET</code> when defined and UTF-8 otherwise. Invalid byte sequences become replacement characters.</p>
+<p>The tag fix removes self-closing slashes from simple line breaks, horizontal rules and
+recognized meta tags in PHP echo statements. Leave XML and XHTML unchanged.</p>
+</body>
+</html>

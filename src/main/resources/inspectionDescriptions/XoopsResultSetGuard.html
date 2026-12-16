@@ -14,5 +14,10 @@ parameter is the caller's to guard. A fetch inside <code>if (!$db-&gt;isResultSe
 condition and gets its own message.</p>
 <p>The fix inserts an early return that keeps the enclosing function's failure contract
 (<code>[]</code>, <code>0</code>, <code>false</code>, <code>null</code>) &mdash; never a <code>throw</code>.</p>
+<p>A direct query nested in a standalone fetch assignment can be extracted to a new
+variable and checked before fetching. This includes a simple <code>list()</code> assignment.</p>
+<p>For an assignment followed by <code>or exit(...)</code>, the fix preserves the exit on query failure
+and on a missing row. XOOPS <code>fetchArray()</code> already fetches associative rows, so the fix drops a
+redundant <code>MYSQLI_ASSOC</code> argument.</p>
 </body>
 </html>

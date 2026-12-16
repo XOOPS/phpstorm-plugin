@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><title>XOOPS legacy module PHP conventions</title></head>
+<body>
+<p>Modernizes handler calls, object assignments by reference, handler constructor parameters,
+template selection, XOOPS homepage links and database loops and failure checks.</p>
+<p>Use PhpStorm's Rename preview for variables assigned directly from <code>xoops_getHandler()</code>.
+For example, <code>$group_perm_handler</code> becomes <code>$groupPermHandler</code> and
+<code>$user_h</code> becomes <code>$userHandler</code>.</p>
+<p>Inspect Code previews selected handler renames together. The inspection also expands short PHP echo
+tags, quotes the unresolved <code>sitename</code> configuration key and keeps database assignment results
+when changing <code>or $eh-&gt;show()</code> to <code>|| $eh-&gt;show()</code>.</p>
+<p>Verify constructor callers before accepting a <code>\XoopsDatabase</code> parameter in Inspect Code or Alt+Enter. A null default is retained only for a persistable handler.</p>
+<p>Database assignment checks keep parentheses around the assignment so the result remains available.
+The strict fetch loop requires a known modern core that returns false at end of data.</p>
+</body>
+</html>

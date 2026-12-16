@@ -11,11 +11,10 @@
         that break XOOPS modules and fixes most of them with one Alt+Enter. It covers XOOPS 2.5, 2.7, 2.8 and 4.0, for
         core and module development.</p>
 
-        <p>Every quick-fix is tested against whole-file fixtures and applied twice to prove it is idempotent. Before
-        release the full set was run on <b>224 real modules</b>: 46,000 findings and 10,000 files rewritten, with no
-        entry point blocked and no parse error.</p>
+        <p>Use Inspect Code to review proposed edits across a module. The plugin checks PHP syntax and
+        context before offering a QuickFix. Some findings require manual review.</p>
 
-        <h3>52 inspections with quick-fixes</h3>
+        <h3>54 XOOPS inspections</h3>
         <ul>
           <li><b>Database:</b> migrates <code>queryF()</code> and <code>quoteString()</code>, picks <code>query()</code>
               or <code>exec()</code> from the SQL, adds result-set guards that keep the function's failure contract,
@@ -55,6 +54,14 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <h3>1.0.0 Alpha 7 (1.0.0-alpha.7)</h3>
+        <p>Two new inspections bring the total to 54. Open Inspect Code and select XOOPS to review legacy modules.</p>
+        <ul>
+          <li>Preview handler renames across declarations and uses. Modernize module includes, handler constructors, database calls, and template selection.</li>
+          <li>Guard nested queries and file deletions, remove redundant request checks, and migrate supported module options, template cache settings, and tree dropdowns.</li>
+          <li>Add the standard XOOPS file header. A separate action also enables strict types.</li>
+          <li>Opt in to the HTML output inspection to migrate escaping and void tags. Review rendered pages before applying these changes in bulk.</li>
+        </ul>
         <h3>1.0.0-alpha.6.1</h3>
         <p>Fixed a resource path that prevented PhpStorm from loading the eight XOOPS live templates.</p>
         <h3>1.0.0 Alpha 6 (1.0.0-alpha.6)</h3>
@@ -175,7 +182,7 @@
 
         <!-- Database -->
         <localInspection language="PHP" shortName="XoopsDeprecatedDbApi" groupName="XOOPS" enabledByDefault="true" level="WARNING"
-                         displayName="Deprecated database API (queryF, quoteString)"
+                         displayName="Deprecated database API (queryF, quoteString, Database::getInstance)"
                          implementationClass="org.xoops.support.inspections.XoopsDeprecatedDbApiInspection"/>
         <localInspection language="PHP" shortName="XoopsQueryExec" groupName="XOOPS" enabledByDefault="true" level="WARNING"
                          displayName="Mutating SQL passed to query() instead of exec()"
@@ -319,8 +326,14 @@
                          displayName="Smarty API removed in Smarty 5 (core 2.8)"
                          implementationClass="org.xoops.support.inspections.XoopsSmarty5ApiInspection"/>
         <localInspection language="PHP" shortName="XoopsIncludeOnceHeader" groupName="XOOPS" enabledByDefault="true" level="WEAK WARNING"
-                         displayName="include of header.php / footer.php instead of include_once"
+                         displayName="Module header, footer and relative include paths"
                          implementationClass="org.xoops.support.inspections.XoopsIncludeOnceHeaderInspection"/>
+        <localInspection language="PHP" shortName="XoopsLegacyPhp" groupName="XOOPS" enabledByDefault="true" level="WEAK WARNING"
+                         displayName="Legacy XOOPS module PHP conventions"
+                         implementationClass="org.xoops.support.inspections.XoopsLegacyPhpInspection"/>
+        <localInspection language="PHP" shortName="XoopsHtmlOutput" groupName="XOOPS" enabledByDefault="false" level="WEAK WARNING"
+                         displayName="Optional HTML output and native escaping migration"
+                         implementationClass="org.xoops.support.inspections.XoopsHtmlOutputInspection"/>
     </extensions>
 
     <actions>

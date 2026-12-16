@@ -17,6 +17,7 @@ import com.jetbrains.php.lang.psi.elements.If
 import com.jetbrains.php.lang.psi.elements.MethodReference
 import com.jetbrains.php.lang.psi.elements.PhpBreak
 import com.jetbrains.php.lang.psi.elements.PhpContinue
+import com.jetbrains.php.lang.psi.elements.PhpExit
 import com.jetbrains.php.lang.psi.elements.PhpReturn
 import com.jetbrains.php.lang.psi.elements.TernaryExpression
 import com.jetbrains.php.lang.psi.elements.UnaryExpression
@@ -43,7 +44,7 @@ import org.xoops.support.psi.XoopsCore
  *
  * A fetch inside `if (!$db->isResultSet($r)) { … }` is a reversed condition and gets its
  * own message instead of a second guard. `fetch*($db->query(…))` with the query nested in
- * the fetch cannot be guarded without a variable and is reported without a fix. The guard
+ * the fetch can be extracted in a standalone assignment. The guard
  * fix inserts an early return that keeps the enclosing function's failure contract
  * (`[]`, `0`, `false`, `$ret`) — never a `throw`.
  */
@@ -60,10 +61,13 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
                 val arg = Php.unwrap(reference.parameters.firstOrNull()) ?: return
                 val modern = XoopsCore.atLeast(reference.containingFile, XoopsCore.RESULT_SET_API)
                 if (arg is MethodReference && arg.name?.let { "query".equals(it, true) || "queryF".equals(it, true) } == true) {
+                    val nested = nestedAssignment(reference, arg)
+                    val fixes = if (nested != null && (nested.exit != null || neutralReturn(reference) != null))
+                        arrayOf(InsertResultSetGuardFix(extract = true)) else emptyArray()
                     holder.registerProblem(
                         reference,
                         "XOOPS: $name() is fed straight from query() — a failed query is false; assign the result and " +
-                            (if (modern) "guard it with isResultSet()" else "test it before fetching"),
+                            (if (modern) "guard it with isResultSet()" else "test it before fetching"), ProblemHighlightType.GENERIC_ERROR_OR_WARNING, *fixes,
                     )
                     return
                 }
@@ -119,6 +123,17 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
                 if (p is BinaryExpression && p.operation?.text?.lowercase().let { it == "&&" || it == "and" } &&
                     p.rightOperand?.let { PsiTreeUtil.isAncestor(it, fetch, false) } == true && positiveCheck(p.leftOperand)
                 ) return GuardState.Guarded(null)
+                // In !isResultSet($r) || !($row = fetchArray($r)), only a result set reaches the fetch.
+                if (p is BinaryExpression && p.operation?.text == "||" &&
+                    p.rightOperand?.let { PsiTreeUtil.isAncestor(it, fetch, false) } == true) {
+                    val left = Php.unwrap(p.leftOperand) as? UnaryExpression
+                    if (left?.operation?.text == "!") {
+                        val test = Php.unwrap(left.value)
+                        if (test is MethodReference && Php.isCall(test, "isResultSet") && argumentIs(test, handle) &&
+                            test.classReference?.text == (fetch as? MethodReference)?.classReference?.text) return GuardState.Guarded(null)
+                        if (test is Variable && test.name == handle) return GuardState.Guarded(left)
+                    }
+                }
                 if (p is ControlStatement) {
                     val cond = p.condition
                     if (cond != null) {
@@ -231,6 +246,32 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
     }
 
     companion object {
+        private val simpleAssignment = Regex("""(?:[$]\w+|list\s*\(\s*[$]\w+(?:\s*,\s*[$]\w+)*\s*\))\s*=\s*""")
+
+        private val globalDatabase = Regex("""[$]GLOBALS\[['"]xoopsDB['"]\]""")
+        private val assoc = Regex("""\s*,\s*\\?MYSQLI_ASSOC\s*\)""")
+
+        data class NestedFetch(val prefix: String, val exit: String?)
+
+        fun nestedAssignment(fetch: MethodReference, query: MethodReference): NestedFetch? {
+            val receiver = fetch.classReference ?: return null
+            if (receiver !is Variable && !globalDatabase.matches(receiver.text)) return null
+            if (query.classReference?.text != receiver.text || !Php.isCall(query, "query", "queryF") ||
+                fetch.parameters.firstOrNull() != query || "?->" in fetch.text) return null
+            val tail = fetch.text.drop(query.textRange.endOffset - fetch.textRange.startOffset)
+            if (fetch.parameters.size != 1 && (!Php.isCall(fetch, "fetchArray") || !assoc.matches(tail))) return null
+            val statement = Php.statementInBlock(fetch) ?: return null
+            val prefix = statement.text.take(fetch.textRange.startOffset - statement.textRange.startOffset)
+            if (!simpleAssignment.matches(prefix)) return null
+            if (statement.text == "$prefix${fetch.text};") return NestedFetch(prefix, null)
+
+            val or = statement.firstChild as? BinaryExpression ?: return null
+            if (!or.operation?.text.equals("or", true) || or.leftOperand?.text != "$prefix${fetch.text}" ||
+                !prefix.startsWith('$') || statement.text != "${or.text};") return null
+            val exit = or.rightOperand as? PhpExit ?: return null
+            return NestedFetch(prefix, exit.text)
+        }
+
         val fetchMethods = listOf("fetchArray", "fetchRow", "fetchBoth", "fetchObject", "fetchField")
 
         /**
@@ -251,7 +292,7 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
             val declaredRaw = fn.typeDeclaration?.text?.replace(":", "")?.trim()?.lowercase()
             if (!declaredRaw.isNullOrBlank()) {
                 val nullable = declaredRaw.startsWith("?") || declaredRaw.split('|').any { it.trim() == "null" }
-                val declared = declaredRaw.removePrefix("?")
+                val declared = declaredRaw.removePrefix("?").split('|').map { it.trim() }
                 return when {
                     declared.contains("void") -> "return;"
                     declared.contains("never") -> null
@@ -260,7 +301,7 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
                     declared.contains("bool") || declared.contains("false") -> "return false;"
                     declared.contains("string") -> "return '';"
                     declared.contains("float") -> "return 0.0;"
-                    nullable || declared == "mixed" -> "return null;"
+                    nullable || "mixed" in declared -> "return null;"
                     else -> null
                 }
             }
@@ -282,23 +323,40 @@ class XoopsResultSetGuardInspection : XoopsInspection() {
     }
 }
 
-class InsertResultSetGuardFix : XoopsFix() {
-    override fun getFamilyName(): String = "Insert isResultSet() guard with the function's failure return"
+class InsertResultSetGuardFix(private val extract: Boolean = false) : XoopsFix() {
+    override fun getFamilyName(): String = if (extract) "Extract the query and guard the result before fetching" else "Insert isResultSet() guard with the function's failure return"
 
     override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
         val reference = descriptor.psiElement as? MethodReference ?: return
-        val handle = Php.unwrap(reference.parameters.firstOrNull()) as? Variable ?: return
-        if (XoopsResultSetGuardInspection.GuardFlow(reference, handle.name).state() !is XoopsResultSetGuardInspection.GuardState.Unguarded) return
+        val arg = Php.unwrap(reference.parameters.firstOrNull()) ?: return
         val receiver = reference.classReference?.text ?: return
         val statement = Php.statementInBlock(reference) ?: return
-        val ret = XoopsResultSetGuardInspection.neutralReturn(reference) ?: return
-        // A core older than 2.5.11 has no isResultSet(); a failed query() is false there, so test the handle.
-        val check = if (XoopsCore.atLeast(reference.containingFile, XoopsCore.RESULT_SET_API)) "$receiver->isResultSet(\$${handle.name})" else "\$${handle.name}"
-        Edits.insertLinesBefore(
-            project,
-            Php.withLeadingComments(statement),
-            "if (!$check) {\n    $ret\n}\n",
-        )
+        val nested = if (extract) {
+            if (arg !is MethodReference) return
+            XoopsResultSetGuardInspection.nestedAssignment(reference, arg) ?: return
+        } else null
+        val handle = if (nested != null) Php.freshVariable(reference, "queryResult") else {
+            if (arg !is Variable || XoopsResultSetGuardInspection.GuardFlow(reference, arg.name).state() !is XoopsResultSetGuardInspection.GuardState.Unguarded) return
+            arg.text
+        }
+        val check = if (XoopsCore.atLeast(reference.containingFile, XoopsCore.RESULT_SET_API)) "$receiver->isResultSet($handle)" else handle
+        val indent = Php.lineIndent(statement)
+        val failure = nested?.exit?.let { "$it;" } ?: XoopsResultSetGuardInspection.neutralReturn(reference) ?: return
+        if (nested == null) {
+            Edits.insertLinesBefore(project, Php.withLeadingComments(statement), "if (!$check) {\n    $failure\n}\n")
+            return
+        }
+        // XOOPS fetchArray() already returns associative rows and takes only the result handle.
+        val assignment = if (reference.parameters.size == 2) {
+            "${nested.prefix}$receiver->${reference.name}($handle)"
+        } else {
+            val start = arg.textRange.startOffset - reference.textRange.startOffset
+            nested.prefix + reference.text.replaceRange(start, start + arg.textLength, handle)
+        }
+        val condition = if (nested.exit == null) "!$check" else "!$check || !($assignment)"
+        val guard = "if ($condition) {\n    $failure\n}".replace("\n", "\n$indent")
+        val after = if (nested.exit == null) "\n$indent$assignment;" else ""
+        Edits.replace(project, statement, "$handle = ${arg.text};\n$indent$guard$after")
     }
 }
 

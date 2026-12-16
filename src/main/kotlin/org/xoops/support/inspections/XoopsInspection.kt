@@ -36,8 +36,13 @@ abstract class XoopsInspection : PhpInspection() {
 }
 
 /** Replaces the element when its text is still [expected]; a second application finds nothing to do. */
-class ReplaceTextFix(private val expected: String, private val replacement: String) : XoopsFix() {
-    override fun getFamilyName(): String = "Replace the deprecated form"
+class ReplaceTextFix(
+    private val expected: String,
+    private val replacement: String,
+    batchSafe: Boolean = true,
+    private val family: String = "Replace the deprecated form",
+) : XoopsFix(batchSafe) {
+    override fun getFamilyName(): String = family
     override fun getName(): String = "Replace with $replacement"
 
     override fun applyFix(project: Project, descriptor: ProblemDescriptor) {

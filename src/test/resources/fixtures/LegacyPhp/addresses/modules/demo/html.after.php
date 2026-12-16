@@ -1,0 +1,20 @@
+<?php
+declare(strict_types=1);
+namespace Demo;
+$myts = MyTextSanitizer::getInstance();
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) ($title), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) ($title), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) ($title), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));
+echo $myts->htmlSpecialChars($title, ENT_QUOTES);
+echo "<meta name='GENERATOR' content='" . XOOPS_VERSION . "'>\n";
+echo 'line<br>two<br>three';
+echo '<custom /><svg /><div />';
+$xml = '<br />';
+echo '<input value=example/>';
+echo $other->htmlSpecialChars($title);
+echo '<textarea><br /></textarea>';
+echo '<input value="<br />">';
+echo '<textarea>' . '<hr />' . '</textarea>';
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) (42), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) (null), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));
+echo \str_ireplace(['&amp;', '&nbsp;'], ['&', '&amp;nbsp;'], \htmlspecialchars((string) ($title ?? 0), \ENT_QUOTES | \ENT_SUBSTITUTE, \defined('_CHARSET') ? \_CHARSET : 'UTF-8'));

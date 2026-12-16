@@ -1,16 +1,16 @@
 # XOOPS Support Tutorial
 
 A feature-by-feature walkthrough of the XOOPS Support plugin, with the exact
-steps to try each feature and what you should see. Version covered: 0.6.1.
+steps to try each feature and what you should see. This walkthrough covers 1.0.0 Alpha 7.
 
 ## 1. Install
 
 1. Build the zip (`./gradlew buildPlugin`) or take
-   `build/distributions/xoops-support-1.0.0-alpha.6.1.zip`.
+   `build/distributions/xoops-support-1.0.0-alpha.7.zip`.
 2. PhpStorm → **Settings → Plugins** → gear icon → **Install Plugin from
-   Disk…** → select the zip → **Restart IDE**.
-3. After restart, **Settings → Plugins → Installed** shows "XOOPS Support
-   ". Its **What's New** tab renders the changelog.
+   Disk…** → select the zip. Restart if prompted.
+3. **Settings → Plugins → Installed** shows **XOOPS Support 1.0.0-alpha.7**.
+   Open **What's New** to review the changes.
 
 ## 2. Project detection
 
@@ -127,15 +127,15 @@ per stray `modinfo1.php`), language loading (helper `loadLanguage()` counts),
 and the two template checks (re-point a misplaced registration instead of
 creating a stub; skip `system_*`, other modules and Smarty comments).
 
-### 4.9 New in 0.5.0 — try these on an old module
+### 4.9 Try these on an old module
 
 1. **Receiver proof.** Open a class with its own `query()` wrapper (Publisher's
    `class/Versioncontrol/VersionControlMySQL.php`): `$this->query('UPDATE …')` is
    not reported; `$this->xoopsDB->queryF($sql)` is, with the `exec()` fix.
 2. **Legacy guards.** `if (!$result) { return $ret; }` before a fetch gets a weak
    note; Alt+Enter rewrites it in place to `if (!$this->db->isResultSet($result))`.
-   `$db->fetchArray($db->query($sql))` (query nested in the fetch) is reported
-   without a fix.
+   For supported assignments such as `$row = $xoopsDB->fetchArray($xoopsDB->query($sql));`,
+   preview the extracted query and result guard. Check the failure path before applying.
 3. **DTYPE-aware escaping.** `value='" . $obj->getVar('mime_id')` (an
    `XOBJ_DTYPE_INT` field) is silent; `getVar('x', 'n')` or an `XOBJ_DTYPE_OTHER`
    field in an attribute is a warning with the `htmlspecialchars()` fix.
@@ -144,9 +144,10 @@ creating a stub; skip `system_*`, other modules and Smarty comments).
    warnings. Neither has a fix on purpose.
 5. **Deprecated core API.** `parent::XoopsObject()` → `parent::__construct()`,
    `destoryVars()` → `destroyVars()`, `$tpl->assign_by_ref()` → `assignByRef()`
-   with Alt+Enter; `new XoopsTree`, `XOBJ_DTYPE_UNICODE_*`,
-   `xoops_getModuleOption()` and the `makeTboxData4*` family are explained,
-   not rewritten.
+   with Alt+Enter. Try a function-local `makeMySelBox()` dropdown with integer keys declared in
+   `sql/mysql.sql` for the `XoopsObjectTree` fix or `xoops_getModuleOption()` with a local module helper for `getConfig()`.
+   Selected sanitizer calls have fixes. Native escaping requires the optional HTML inspection.
+   Review tree traversal and `XOBJ_DTYPE_UNICODE_*` conversions manually.
 6. **`$HTTP_POST_VARS`** is an error with a rename to `$_POST`.
 7. **Templates.** `{if $x}` or `{$var}` in a `.tpl` is an error with a
    "Wrap in <{ }>" fix; `<{$smarty.get.op}>` gets "Add |escape".

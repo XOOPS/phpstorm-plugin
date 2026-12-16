@@ -44,6 +44,8 @@ import org.xoops.support.inspections.XoopsFormLoaderInspection
 import org.xoops.support.inspections.XoopsGuestUserInspection
 import org.xoops.support.inspections.XoopsHttpStatusInspection
 import org.xoops.support.inspections.XoopsIncludeOnceHeaderInspection
+import org.xoops.support.inspections.XoopsLegacyPhpInspection
+import org.xoops.support.inspections.XoopsHtmlOutputInspection
 import org.xoops.support.inspections.XoopsLanguageLoadInspection
 import org.xoops.support.inspections.XoopsLanguageRoleInspection
 import org.xoops.support.inspections.XoopsMissingRegisteredTemplateInspection
@@ -123,17 +125,17 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     }
 
     /**
-     * An SQL file target. The editor highlighting pass hides non-weak inspection results in an SQL file
-     * that has no data source, which is how the test IDE runs; the batch "Run inspection" does not, so
-     * the SQL rules are checked by descriptor exactly as the batch path collects them.
+     * Inspect Code collects SQL descriptors without a configured data source. For nested PHP
+     * fetches it also lets us apply several fixes without waiting on background highlighting.
      */
-    private fun checkSql(
+    private fun checkBatch(
         inspection: LocalInspectionTool,
         dir: String,
         target: String,
         problems: Int,
         fixFamily: String? = null,
         after: String? = null,
+        remaining: Int? = null,
     ) {
         myFixture.copyDirectoryToProject(dir, "")
         myFixture.configureFromTempProjectFile(target)
@@ -155,9 +157,14 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
             // A fixed bare `--` line necessarily ends in a space; editors strip it from the fixture, so compare per line.
             fun norm(t: String) = t.replace("\r\n", "\n").lines().joinToString("\n") { it.trimEnd() }
             val expected = java.io.File(testDataPath, "$dir/$after").readText(Charsets.UTF_8)
-            assertEquals(norm(expected), norm(myFixture.editor.document.text))
+            if (myFixture.file is com.jetbrains.php.lang.psi.PhpFile) {
+                assertEquals(expected.replace("\r\n", "\n"), myFixture.editor.document.text)
+                assertNoParseError(myFixture.file)
+            } else assertEquals(norm(expected), norm(myFixture.editor.document.text))
         }
-        assertTrue("fix '$fixFamily' still offered", descriptors().none { d -> d.fixes?.any { it.familyName.startsWith(fixFamily) } == true })
+        val left = descriptors()
+        if (remaining != null) assertEquals(remaining, left.size)
+        assertTrue("fix '$fixFamily' still offered", left.none { d -> d.fixes?.any { it.familyName.startsWith(fixFamily) } == true })
     }
 
     /** Round 4 gate: no fix may leave a PHP file that does not parse (Gemini 11, Grok 8 such files). */
@@ -260,6 +267,21 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     fun testThirdPartyHeaderIsLeftAlone() =
         check(XoopsFileHeaderInspection(), "FileHeader/thirdparty", "modules/demo/class/V.php", 0)
 
+    fun testHeaderWithStrictTypesPreservesOrdinaryComments() =
+        check(XoopsFileHeaderInspection(), "FileHeader/comments", "modules/demo/class/B.php", 1,
+            "Add strict_types", "modules/demo/class/B.after.php")
+
+    fun testHeaderDoesNotOverrideExplicitStrictMode() {
+        myFixture.enableInspections(XoopsFileHeaderInspection())
+        val path = "modules/demo/class/Weak.php"
+        myFixture.addFileToProject(path, "<?php declare(strict_types=0);\nclass XoopsDemo {}")
+        myFixture.configureFromTempProjectFile(path)
+        assertEquals(1, xoopsProblems().size)
+        val actions = myFixture.getAllQuickFixes()
+        assertTrue(actions.any { it.text.startsWith("Add XOOPS file header") })
+        assertFalse(actions.any { it.text.startsWith("Add strict_types") })
+    }
+
     // --- ResultSetGuard ------------------------------------------------------------------
 
     /** 2 unguarded + 1 reversed + 1 legacy `if (!$result)`; after the guard fixes the reversed and legacy notes stay. */
@@ -298,7 +320,23 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
 
     fun testSuperglobalRewritesOnlyMeaningPreservingReads() =
         check(XoopsSuperglobalInspection(), "Superglobal/keyed", "modules/demo/include/ajax.php", 14,
-            "Re", "modules/demo/include/ajax.after.php", remaining = 2)
+            "Re", "modules/demo/include/ajax.after.php", remaining = 1)
+
+    fun testSuperglobalExtract() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/extract.php", 3,
+            "Remove redundant isset()", "modules/demo/admin/extract.after.php", remaining = 2)
+
+    fun testSuperglobalWritesViaGlobals() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/globals.php", 4,
+            "Remove redundant isset()", "modules/demo/admin/globals.after.php", remaining = 2)
+
+    fun testSuperglobalUnknownGlobalWrite() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/unknown.php", 2,
+            "Remove redundant isset()", "modules/demo/admin/unknown.php", remaining = 2)
+
+    fun testSuperglobalRemovesStandaloneIssetWrappers() =
+        check(XoopsSuperglobalInspection(), "Superglobal/wrapper", "modules/demo/admin/gen.php", 9,
+            "Remove redundant isset()", "modules/demo/admin/gen.after.php", remaining = 7)
 
     /** `global $_POST` is a no-op: the superglobal leaves the list, a list of one leaves with its line. */
     fun testSuperglobalLeavesTheGlobalStatement() =
@@ -362,6 +400,10 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
         check(XoopsGuestUserInspection(), "GuestUser/guest", "modules/demo/vote.php", 1,
             "Replace with \$xoopsUser", "modules/demo/vote.after.php")
 
+    fun testUnlinkGuardPreservesSuppressionAndEvaluatesThePathOnce() =
+        check(XoopsUnlinkInspection(), "Unlink/birthday", "modules/demo/class/UserBirthday.php", 6,
+            "Guard unlink()", "modules/demo/class/UserBirthday.after.php", remaining = 3)
+
     fun testUnlinkGuardedByWholeExpression() =
         check(XoopsUnlinkInspection(), "Unlink/unlink", "modules/demo/include/onupdate.php", 1)
 
@@ -373,46 +415,46 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
         check(XoopsUnlinkInspection(), "Unlink/spl", "modules/demo/class/Cleaner.php", 3)
 
     fun testInstallSqlIgnoresDumpsTheInstallerNeverRuns() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/fk", "modules/demo/sql/dump.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/fk", "modules/demo/sql/dump.sql", 0)
 
     fun testSqlFileCommentIgnoresDumpsTheInstallerNeverRuns() =
-        checkSql(XoopsSqlFileCommentInspection(), "InstallSql/fk", "modules/demo/sql/dump.sql", 0)
+        checkBatch(XoopsSqlFileCommentInspection(), "InstallSql/fk", "modules/demo/sql/dump.sql", 0)
 
     /** The core schema has no module manifest, and the core installer still runs it. */
     fun testSqlFileCommentStillChecksTheCoreSchema() =
-        checkSql(XoopsSqlFileCommentInspection(), "InstallSql/corecomment", "install/sql/mysql.structure.sql", 1)
+        checkBatch(XoopsSqlFileCommentInspection(), "InstallSql/corecomment", "install/sql/mysql.structure.sql", 1)
 
     /** A dump in a loose `sql/` folder, outside any module and outside `install/sql/`, is run by nothing. */
     fun testSqlFileCommentIgnoresALooseDumpOutsideAnyModule() =
-        checkSql(XoopsSqlFileCommentInspection(), "InstallSql/loose", "backup/sql/dump.sql", 0)
+        checkBatch(XoopsSqlFileCommentInspection(), "InstallSql/loose", "backup/sql/dump.sql", 0)
 
     /** `sqlfile` naming `sql/english/install.sql` resolves from the module root, two levels above the file. */
     fun testInstallSqlChecksANestedSqlfileEntry() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/english/install.sql", 1)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/english/install.sql", 1)
 
     /** A comment that mentions `sql/upgrade.sql` does not make the installer run it. */
     fun testInstallSqlIgnoresAFileOnlyACommentNames() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/upgrade.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/upgrade.sql", 0)
 
     /** `sql/mysql.sql` is only the default: when `sqlfile` selects another file, the installer never runs it. */
     fun testInstallSqlIgnoresMysqlSqlWhenTheManifestSelectsAnotherFile() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/mysql.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/nested", "modules/demo/sql/mysql.sql", 0)
 
     /** A MySQL path built at runtime may be `sql/mysql.sql`: a literal pgsql entry must not hide it. */
     fun testInstallSqlKeepsTheDefaultBesideARuntimePath() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/partial", "modules/demo/sql/mysql.sql", 1)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/partial", "modules/demo/sql/mysql.sql", 1)
 
     /** `'mysql' => false` switches the MySQL install off: the leftover `sql/mysql.sql` is never run. */
     fun testInstallSqlIgnoresMysqlSqlWhenTheMysqlEntryIsDisabled() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/disabled", "modules/demo/sql/mysql.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/disabled", "modules/demo/sql/mysql.sql", 0)
 
     /** `$modversion['sqlfile'] = false` declares no install SQL at all. */
     fun testInstallSqlIgnoresMysqlSqlWhenSqlfileIsFalse() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/disabledall", "modules/demo/sql/mysql.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/disabledall", "modules/demo/sql/mysql.sql", 0)
 
     /** The array manifest form: `'sqlfile' => ['mysql' => 'sql/english/install.sql']`. */
     fun testInstallSqlChecksTheArrayManifestSqlfile() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/arraymanifest", "modules/demo/sql/english/install.sql", 1)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/arraymanifest", "modules/demo/sql/english/install.sql", 1)
 
     /**
      * The manifest is read from the PHP PSI: inline and block comments, a nowdoc holding a comment opener, a string that
@@ -667,16 +709,16 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     // --- 0.7.0: rules harvested after review round 4 ------------------------------------------
 
     fun testInstallSqlForeignKeyPrefixAndEngine() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/fk", "modules/demo/sql/mysql.sql", 4)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/fk", "modules/demo/sql/mysql.sql", 4)
 
     fun testUpdateNeverCreatesTheNewTable() =
-        checkSql(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/missing", "modules/demo/sql/mysql.sql", 1)
+        checkBatch(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/missing", "modules/demo/sql/mysql.sql", 1)
 
     fun testUpdateThatReRunsTheSqlFileCoversEveryTable() =
-        checkSql(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/wholesale", "modules/demo/sql/mysql.sql", 0)
+        checkBatch(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/wholesale", "modules/demo/sql/mysql.sql", 0)
 
     fun testBareSqlCommentLinesAreFixedOneByOne() =
-        checkSql(XoopsSqlFileCommentInspection(), "SqlFileComment/sql", "modules/demo/sql/mysql.sql", 3,
+        checkBatch(XoopsSqlFileCommentInspection(), "SqlFileComment/sql", "modules/demo/sql/mysql.sql", 3,
             "Make the bare", "modules/demo/sql/mysql.after.sql")
 
     fun testPrefixCheckIsNotContainment() =
@@ -784,10 +826,142 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
     fun testReturnGuardIsAGuard() =
         check(XoopsRootPathGuardInspection(), "RootPathGuard/throwguard", "modules/demo/include/welcome.php", 0)
 
-    /** Alpha 3 carry-over: `include header.php` → `include_once`; `_once` and non-header includes untouched. */
+    fun testIncludedBootstrapKeepsWorkingDirectory() =
+        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/include/bootstrap.php", 0)
+
     fun testIncludeOnceHeader() =
-        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/view.php", 1,
-            "Replace include", "modules/demo/view.after.php")
+        check(XoopsIncludeOnceHeaderInspection(), "IncludeOnceHeader/once", "modules/demo/view.php", 8,
+            "Replace with ", "modules/demo/view.after.php")
+
+    // A reference assignment and its handler spelling must be one batch edit.
+    fun testAddressesLegacyPhp() =
+        check(XoopsLegacyPhpInspection(), "LegacyPhp/addresses", "modules/demo/index.php", 17,
+            "Replace ", "modules/demo/index.after.php", remaining = 1)
+
+    fun testAddressesHandlerRename() {
+        // PhpStorm recurses when inferring the type of the global handler in the nested scope.
+        com.intellij.openapi.util.RecursionManager.disableMissedCacheAssertions(testRootDisposable)
+        check(XoopsLegacyPhpInspection(), "LegacyPhp/addresses", "modules/demo/handler.php", 7,
+            "Rename \$", "modules/demo/handler.after.php")
+    }
+
+    fun testAddressesInspectCodeActions() {
+        com.intellij.openapi.util.RecursionManager.disableMissedCacheAssertions(testRootDisposable)
+        val dir = "LegacyPhp/addresses"
+        myFixture.copyDirectoryToProject(dir, "")
+        fun batch(tool: LocalInspectionTool, file: String, count: Int): List<com.intellij.codeInspection.ProblemDescriptor> {
+            myFixture.configureFromTempProjectFile("modules/demo/$file.php")
+            val results = com.intellij.codeInspection.InspectionEngine.runInspectionOnFile(
+                myFixture.file, com.intellij.codeInspection.ex.LocalInspectionToolWrapper(tool),
+                (com.intellij.codeInspection.InspectionManager.getInstance(project) as com.intellij.codeInspection.ex.InspectionManagerEx).createNewGlobalContext(),
+            )
+            assertEquals(count, results.size)
+            for (result in results) {
+                assertTrue(result.descriptionTemplate, result.fixes?.singleOrNull()?.let {
+                    it is com.intellij.codeInspection.LocalQuickFix && it.availableInBatchMode()
+                } == true)
+            }
+            return results
+        }
+        val constructors = batch(XoopsLegacyPhpInspection(), "index", 17)
+        assertEquals(2, constructors.count { it.fixes!!.single().familyName == "Type the XOOPS handler database parameter" })
+        batch(XoopsDeprecatedCoreApiInspection(), "tree", 1)
+        val html = batch(XoopsHtmlOutputInspection(), "html", 8)
+        assertEquals(6, html.count { it.fixes!!.single().familyName == "Use PHP htmlspecialchars()" })
+        val handlers = batch(XoopsLegacyPhpInspection(), "handler", 7)
+        val rename = handlers.first().fixes!!.single() as com.intellij.codeInspection.BatchQuickFix
+        rename.applyFix(project, handlers.toTypedArray(), mutableListOf(), null)
+        myFixture.checkResultByFile("$dir/modules/demo/handler.after.php")
+        assertNoParseError(myFixture.file)
+    }
+
+    fun testAddressesHtml() =
+        check(XoopsHtmlOutputInspection(), "LegacyPhp/addresses", "modules/demo/html.php", 8,
+            "Replace with ", "modules/demo/html.after.php")
+
+    fun testAddressesSanitizer() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/output.php", 9,
+            "Replace ", "modules/demo/output.after.php", remaining = 2)
+
+    fun testAddressesLocalIncludes() =
+        check(XoopsIncludeOnceHeaderInspection(), "LegacyPhp/addresses", "modules/demo/include/includes.php", 6,
+            "Replace with ", "modules/demo/include/includes.after.php")
+
+    fun testAddressesAppendedSql() =
+        check(XoopsDeprecatedDbApiInspection(), "LegacyPhp/addresses", "modules/demo/appended.php", 2,
+            "Replace queryF", "modules/demo/appended.after.php", remaining = 1)
+
+    fun testAddressesRequestIds() =
+        check(XoopsSqlConcatInspection(), "LegacyPhp/addresses", "modules/demo/ids.php", 5,
+            "Replace with ", "modules/demo/ids.after.php", remaining = 4)
+
+    fun testAddressesNestedFetch() =
+        checkBatch(XoopsResultSetGuardInspection(), "LegacyPhp/addresses", "modules/demo/nested.php", 4,
+            "Extract the query", "modules/demo/nested.after.php", remaining = 2)
+
+    fun testAddressesEngine() =
+        checkBatch(XoopsInstallSqlInspection(), "LegacyPhp/addresses", "modules/demo/sql/mysql.sql", 9,
+            "Use InnoDB", "modules/demo/sql/mysql.after.sql", remaining = 5)
+
+    fun testAddressesTreeDropdown() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/tree.php", 1,
+            "Build the dropdown", "modules/demo/tree.after.php")
+
+    fun testSharedTreeKeepsLegacyApi() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/shared.php", 1,
+            "Build the dropdown", "modules/demo/shared.php", remaining = 1)
+
+    fun testTextTreeKeysStayText() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/codes.php", 1,
+            "Build the dropdown", "modules/demo/codes.php", remaining = 1)
+
+    fun testAddressesTreeWithOtherCalls() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/mixed.php", 1,
+            "Build the dropdown", "modules/demo/mixed.php", remaining = 1)
+
+    fun testMxDirectoryCacheTime() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/rss.php", 8,
+            "Replace xoops_setCacheTime", "modules/demo/rss.after.php", remaining = 3)
+
+    fun testCarDealerOptions() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/options.php", 8,
+            "Replace with ", "modules/demo/options.after.php", remaining = 5)
+
+    fun testGlobalHelperWriteInAnotherFunction() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/globalHelper.php", 1,
+            "Replace with ", "modules/demo/globalHelper.php", remaining = 1)
+
+    fun testGlobalHelperWriteAfterHeader() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/globalHeader.php", 1,
+            "Replace with ", "modules/demo/globalHeader.php", remaining = 1)
+
+    fun testUnsetModuleHelper() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/unset.php", 1,
+            "Replace with ", "modules/demo/unset.php", remaining = 1)
+
+    fun testUnsetHeaderVariables() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/unsetHeader.php", 2,
+            "Replace with ", "modules/demo/unsetHeader.php", remaining = 2)
+
+    fun testReassignedModuleHelper() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/reassigned.php", 1,
+            "Replace with ", "modules/demo/reassigned.php", remaining = 1)
+
+    fun testConditionalModuleHelper() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/conditional.php", 2,
+            "Replace with ", "modules/demo/conditional.php", remaining = 2)
+
+    fun testCarDealerFormOptions() =
+        check(XoopsDeprecatedCoreApiInspection(), "LegacyPhp/addresses", "modules/demo/form.php", 1,
+            "Replace with ", "modules/demo/form.after.php")
+
+    fun testCarDealerCloneRecord() =
+        checkBatch(XoopsResultSetGuardInspection(), "LegacyPhp/addresses", "modules/demo/clone.php", 3,
+            "Extract the query", "modules/demo/clone.after.php", remaining = 2)
+
+    fun testAddressesDatabaseFactory() =
+        check(XoopsDeprecatedDbApiInspection(), "LegacyPhp/addresses", "modules/demo/include/comment_functions.php", 1,
+            "Replace with ", "modules/demo/include/comment_functions.after.php")
 
     // --- alpha.5: XoopsCore27 false positives (01inspections, 2026-10-25) ------------------
 
@@ -906,10 +1080,10 @@ class XoopsQuickFixTest : BasePlatformTestCase() {
 
     /** pm 2.7: the sqlfile line is commented out, the installer never runs this DDL. */
     fun testUpdateCreatesTableIgnoresAnSqlFileTheInstallerNeverRuns() =
-        checkSql(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/dead", "modules/demo/sql/mysql.sql", 0)
+        checkBatch(XoopsUpdateCreatesTableInspection(), "UpdateCreatesTable/dead", "modules/demo/sql/mysql.sql", 0)
 
     fun testInstallSqlLeavesTheCoreSchemaEngineAlone() =
-        checkSql(XoopsInstallSqlInspection(), "InstallSql/core", "install/sql/mysql.structure.sql", 0)
+        checkBatch(XoopsInstallSqlInspection(), "InstallSql/core", "install/sql/mysql.structure.sql", 0)
 
     fun testSecurityRulesSkipTestTrees() =
         check(XoopsSuperglobalInspection(), "Superglobal/scope", "tests/unit/RequestTest.php", 0)

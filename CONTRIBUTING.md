@@ -43,9 +43,9 @@ CI runs the same command set.
 
 1. Update `pluginVersion` in `gradle.properties` (this is the single source; do not add `<version>` to `plugin.xml`).
 2. Update change-notes in `src/main/resources/META-INF/plugin.xml`.
-3. Update `CHANGELOG.md` and `whats-new.html` (and the version table in `README.md`).
-4. Tag release with the **same** version as `pluginVersion` in `gradle.properties`, e.g.  
-   `git tag v1.0.0-alpha.3 && git push origin v1.0.0-alpha.3` (triggers release workflow).
+3. Update `CHANGELOG.md`, the release notes in `docs/` and the ZIP examples in `README.md` and `TUTORIAL.md`.
+4. Run `./gradlew check verifyPlugin buildPlugin`. To publish, push a `v` tag matching `pluginVersion`
+   to the release repository. The tag triggers the release workflow.
 
 ## Reporting issues
 

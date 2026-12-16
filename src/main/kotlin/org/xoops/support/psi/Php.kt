@@ -15,6 +15,7 @@ import com.jetbrains.php.lang.psi.elements.ControlStatement
 import com.jetbrains.php.lang.psi.elements.Declare
 import com.jetbrains.php.lang.psi.elements.Function
 import com.jetbrains.php.lang.psi.elements.FunctionReference
+import com.jetbrains.php.lang.psi.elements.Global
 import com.jetbrains.php.lang.psi.elements.GroupStatement
 import com.jetbrains.php.lang.psi.elements.If
 import com.jetbrains.php.lang.psi.elements.Include
@@ -26,6 +27,7 @@ import com.jetbrains.php.lang.psi.elements.PhpPsiElement
 import com.jetbrains.php.lang.psi.elements.PhpReturn
 import com.jetbrains.php.lang.psi.elements.PhpThrowExpression
 import com.jetbrains.php.lang.psi.elements.PhpUseList
+import com.jetbrains.php.lang.psi.elements.SelfAssignmentExpression
 import com.jetbrains.php.lang.psi.elements.Statement
 import com.jetbrains.php.lang.psi.elements.StringLiteralExpression
 import com.jetbrains.php.lang.psi.elements.UnaryExpression
@@ -202,6 +204,11 @@ object Php {
     fun enclosingFunction(element: PsiElement): Function? =
         PsiTreeUtil.getParentOfType(element, Function::class.java)
 
+    fun importsGlobal(function: Function, name: String): Boolean =
+        PsiTreeUtil.findChildrenOfType(function, Global::class.java).any { declaration ->
+            enclosingFunction(declaration) == function && declaration.variables.any { it.name == name }
+        }
+
     fun isCall(element: PsiElement?, vararg names: String): Boolean =
         element is FunctionReference && element.name?.let { n -> names.any { it.equals(n, true) } } == true
 
@@ -211,6 +218,11 @@ object Php {
 
     fun methodCalls(scope: PsiElement, vararg names: String): List<MethodReference> =
         PsiTreeUtil.collectElementsOfType(scope, MethodReference::class.java).filter { isCall(it, *names) }
+
+    private val namedArgument = Regex("""^\w+\s*:(?!:)""")
+
+    fun isPositional(arg: PsiElement): Boolean =
+        !arg.text.startsWith("...") && !namedArgument.containsMatchIn(arg.text)
 
     fun firstStringArg(call: FunctionReference): String? =
         (call.parameters.firstOrNull() as? StringLiteralExpression)?.contents
@@ -328,10 +340,25 @@ object Php {
         return when (x) {
             is StringLiteralExpression -> x.contents
             is ConcatenationExpression -> leadingSql(leftmost(x), depth + 1)
-            is FunctionReference -> if (isCall(x, "sprintf")) leadingSql(x.parameters.firstOrNull(), depth + 1) else null
-            is Variable -> resolveAssignment(x)?.let { leadingSql(it, depth + 1) }
+            is FunctionReference -> if (x !is MethodReference && isCall(x, "sprintf")) leadingSql(x.parameters.firstOrNull(), depth + 1) else null
+            is Variable -> sqlStart(x)?.let { leadingSql(it, depth + 1) }
             else -> null
         }
+    }
+
+    /** Only a straight-line .= chain preserves the verb of the original SQL. */
+    private fun sqlStart(variable: Variable): PsiElement? {
+        val statement = statementInBlock(variable) ?: return null
+        for (prev in previousStatements(statement)) {
+            if (PsiTreeUtil.findChildrenOfType(prev, Variable::class.java).none { it.name == variable.name }) continue
+            val assignment = prev.firstChild as? AssignmentExpression ?: return null
+            if (variableName(assignment.variable) != variable.name ||
+                prev.text.trimEnd(';', ' ', '\t') != assignment.text) return null
+            if (assignment !is SelfAssignmentExpression) return assignment.value
+            if (!assignment.text.removePrefix(variable.text).trimStart().startsWith(".=") ||
+                assignment.value?.text?.contains(variable.text) != false) return null
+        }
+        return null
     }
 
     private fun leftmost(c: ConcatenationExpression): PsiElement? {
@@ -376,6 +403,16 @@ object Php {
 
     fun isIfWithCondition(e: PsiElement, predicate: (PsiElement) -> Boolean): Boolean =
         e is If && e.condition?.let(predicate) == true
+
+    /** A temporary used by an extraction must not shadow a parameter or another batch edit. */
+    fun freshVariable(element: PsiElement, base: String): String {
+        val names = PsiTreeUtil.findChildrenOfType(element.containingFile, Variable::class.java).mapTo(mutableSetOf()) { it.name }
+        enclosingFunction(element)?.parameters?.mapTo(names) { it.name }
+        var name = base
+        var suffix = 2
+        while (name in names) name = "$base${suffix++}"
+        return "$$name"
+    }
 
     fun lineIndent(element: PsiElement): String {
         val doc = element.containingFile.viewProvider.document ?: return ""

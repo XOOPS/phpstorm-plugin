@@ -2,12 +2,15 @@
 <html lang="en">
 <head><title>XOOPS: Include Once Header</title></head>
 <body>
-<p>Reports <code>include</code> or <code>require</code> of <code>header.php</code> / <code>footer.php</code>
-without the <code>_once</code> form.</p>
-<p>The core header defines functions and starts the theme. When the same request reaches it twice
-through different include paths, PHP stops with a "cannot redeclare" fatal. The quick-fix renames the
-keyword to <code>include_once</code> / <code>require_once</code> and changes nothing else.</p>
-<!-- tooltip end -->
-<p>Carried over from XOOPS Support 1.0.0 Alpha 3.</p>
+<p>Use <code>require_once</code> for module headers and footers. A verified sibling file uses
+<code>__DIR__</code>. A core path keeps <code>XOOPS_ROOT_PATH</code>.</p>
+<p>Includes and file checks can simplify <code>__DIR__ . '/../file.php'</code> to
+<code>dirname(__DIR__) . '/file.php'</code>. Bare <code>../</code> paths stay relative to the working directory.</p>
+<p>For a copied module the fix can anchor its own includes and file checks to the current directory
+when the path matches the declared module name and the target exists locally.</p>
+<p>Verified module paths use <code>require</code> or <code>require_once</code>.
+Parent paths and includes used as values keep the original keyword.
+Bare headers and footers without a local file keep their existing search path. Only the keyword
+changes to <code>include_once</code> or <code>require_once</code>.</p>
 </body>
 </html>

@@ -30,6 +30,4 @@ if (!(Request::hasVar('step', 'POST') && isset($_SESSION['req']))) {
     $mixed = 1;
 }
 $ok = (Request::hasVar('a', 'GET') && Request::hasVar('b', 'GET'));
-if (isset($_POST)) {
-    $always = 1;
-}
+$always = 1;
