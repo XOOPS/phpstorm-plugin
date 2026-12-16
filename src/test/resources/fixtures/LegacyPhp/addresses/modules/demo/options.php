@@ -8,5 +8,9 @@ $limit = xoops_getModuleOption('maxsize', 'demo');
 $external = xoops_getModuleOption('maxsize', 'other');
 $unknown = xoops_getModuleOption('maxsize', $other);
 function local() { return xoops_getModuleOption('maxsize', 'demo'); }
+function later() {
+    global $helper;
+    return xoops_getModuleOption('maxsize', 'demo');
+}
 $helper = new Other();
 $changed = xoops_getModuleOption('maxsize', 'demo');

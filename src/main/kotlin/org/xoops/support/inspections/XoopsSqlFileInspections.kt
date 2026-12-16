@@ -196,6 +196,19 @@ class XoopsInstallSqlInspection : LocalInspectionTool() {
     private val foreignKey = Regex("""(?i)\b(?:FOREIGN\s+KEY|REFERENCES)\b""")
     private val engine = Regex("""(?i)\b(?:ENGINE|TYPE)\s*=\s*MyISAM\b""")
 
+    private val autoIncrement = Regex("""(?i)\bAUTO_INCREMENT\b""")
+    private val autoColumn = Regex("""(?i)[(,]\s*`?(\w+)`?\s+\w+[^,;]*?\bAUTO_INCREMENT\b""")
+    private val primaryKey = Regex("""(?i)\bPRIMARY\s+KEY\s*\(\s*`?(\w+)`?\s*\)""")
+
+    private fun convertible(statement: String): Boolean {
+        if (!statement.endsWith(')') || InstallSql.createTable.matchAt(statement, 0) == null ||
+            foreignKey.containsMatchIn(statement)) return false
+        if (!autoIncrement.containsMatchIn(statement)) return true
+        // MyISAM can number rows within groups. Require an unambiguous single-column primary key.
+        val column = autoColumn.find(statement)?.groupValues?.get(1) ?: return false
+        return column.equals(primaryKey.find(statement)?.groupValues?.get(1), true)
+    }
+
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
         return object : PsiElementVisitor() {
             override fun visitFile(file: PsiFile) {
@@ -224,8 +237,7 @@ class XoopsInstallSqlInspection : LocalInspectionTool() {
                     val start = m.range.last + 1 - "MyISAM".length
                     val startOfStatement = code.lastIndexOf(';', m.range.first) + 1
                     val statement = code.substring(startOfStatement, m.range.first).trim()
-                    val fixes = if (m.value.startsWith("ENGINE", true) && statement.endsWith(')') &&
-                        InstallSql.createTable.matchAt(statement, 0) != null && !foreignKey.containsMatchIn(statement)) {
+                    val fixes = if (m.value.startsWith("ENGINE", true) && convertible(statement)) {
                         arrayOf(UseInnoDbFix())
                     } else emptyArray()
                     InstallSql.report(

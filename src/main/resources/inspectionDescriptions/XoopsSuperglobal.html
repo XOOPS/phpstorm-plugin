@@ -11,7 +11,7 @@ comparison, a dynamic key or a bare <code>$_POST</code> are reported without a f
 gets its own message: it changes what every later reader sees, <code>Xmf\Request</code> included, which may be the point.</p>
 <p>Use <b>Remove redundant isset() around the request array</b> for a standalone
 <code>if (isset($_GET))</code> or <code>if (isset($_POST))</code> block. The action keeps the
-body and its comments. Compound conditions and alternative branches stay in place.</p>
+body and its comments. Compound conditions, alternative branches and request arrays reassigned in the file stay in place.</p>
 <p>Not inspected: Protector (the request firewall rewrites the raw superglobals before XOOPS boots), the core installer and upgrader (they run before the
 xoops_lib path is known, so <code>Xmf\Request</code> cannot load) and, like
 every security rule, test trees (<code>tests/</code>, <code>test/</code>, <code>testdata/</code>, <code>fixtures/</code>).</p>

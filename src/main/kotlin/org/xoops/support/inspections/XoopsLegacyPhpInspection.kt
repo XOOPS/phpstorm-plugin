@@ -34,126 +34,129 @@ import org.xoops.support.psi.XoopsCore
 class XoopsLegacyPhpInspection : XoopsInspection() {
     private val byReference = Regex("""^\$\w+\s*=\s*&\s*""")
     private val dbParam = Regex("""&?\s*[$]db(\s*=\s*null)?""", RegexOption.IGNORE_CASE)
-    private val homepage = Regex("""http://www\.xoops\.org(?=/|[\s>'"]|$)""", RegexOption.IGNORE_CASE)
+    private val homepage = Regex("""\bhttp(?=://www\.xoops\.org(?:/|[\s>'"]|$))""", RegexOption.IGNORE_CASE)
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor =
-        object : PhpElementVisitor() {
-            private fun suggest(element: PsiElement, message: String, replacement: String) {
-                holder.registerProblem(element, "XOOPS: $message", ProblemHighlightType.WEAK_WARNING,
-                    ReplaceTextFix(element.text, replacement))
+        LegacyVisitor(holder)
+
+    private inner class LegacyVisitor(private val holder: ProblemsHolder) : PhpElementVisitor() {
+        private fun suggest(element: PsiElement, message: String, replacement: String) {
+            holder.registerProblem(element, "XOOPS: $message", ProblemHighlightType.WEAK_WARNING,
+                ReplaceTextFix(element.text, replacement))
+        }
+
+        override fun visitElement(element: PsiElement) {
+            if (element.firstChild != null || !element.textMatches("<?") || element.parent !is GroupStatement) return
+            if (PsiTreeUtil.skipWhitespacesForward(element) !is PhpEchoStatement || skipConvention(element.containingFile)) return
+            val opening = if (element.nextSibling is com.intellij.psi.PsiWhiteSpace) "<?php" else "<?php "
+            suggest(element, "Use a full PHP opening tag so echo works with short_open_tag disabled", opening)
+        }
+
+        override fun visitPhpFunctionCall(reference: FunctionReference) {
+            if (reference is MethodReference || !reference.fqn.equals("\\xoops_getHandler", true) ||
+                skipConvention(reference.containingFile)) return
+            val name = reference.name ?: return
+            if (!name.equals("xoops_getHandler", true)) return
+            val assignment = PsiTreeUtil.getParentOfType(reference, AssignmentExpression::class.java)
+            val byRef = assignment != null && removeReference(assignment, reference, "xoops_getHandler")
+            if (!byRef && name != "xoops_getHandler") {
+                holder.registerProblem(reference, "XOOPS: use the core spelling xoops_getHandler()",
+                    ProblemHighlightType.WEAK_WARNING, RenameCallFix(name, "xoops_getHandler"))
             }
+            if (!byRef && assignment?.value != reference) return
+            val variable = assignment.variable as? Variable ?: return
+            val target = RenameHandlerFix.targetFor(variable) ?: return
+            holder.registerProblem(variable, "XOOPS: rename ${variable.text} to $$target using PhpStorm refactoring",
+                ProblemHighlightType.WEAK_WARNING, RenameHandlerFix(variable.name, target))
+        }
 
-            override fun visitElement(element: PsiElement) {
-                if (element.firstChild != null || !element.textMatches("<?") || element.parent !is GroupStatement) return
-                if (PsiTreeUtil.skipWhitespacesForward(element) !is PhpEchoStatement || skipConvention(element.containingFile)) return
-                suggest(element, "Use a full PHP opening tag so echo works with short_open_tag disabled", "<?php")
-            }
+        override fun visitPhpMethodReference(reference: MethodReference) {
+            if (!reference.name.equals("getInstance", true) || reference.parameters.isNotEmpty()) return
+            val receiver = reference.classReference as? ClassReference ?: return
+            if (!receiver.fqn.equals("\\MyTextSanitizer", true) || skipConvention(reference.containingFile)) return
+            val assignment = PsiTreeUtil.getParentOfType(reference, AssignmentExpression::class.java) ?: return
+            removeReference(assignment, reference)
+        }
 
-            override fun visitPhpFunctionCall(reference: FunctionReference) {
-                if (reference is MethodReference || !reference.fqn.equals("\\xoops_getHandler", true) ||
-                    skipConvention(reference.containingFile)) return
-                val name = reference.name ?: return
-                if (!name.equals("xoops_getHandler", true)) return
-                val assignment = PsiTreeUtil.getParentOfType(reference, AssignmentExpression::class.java)
-                val byRef = assignment != null && removeReference(assignment, reference, "xoops_getHandler")
-                if (!byRef && name != "xoops_getHandler") {
-                    holder.registerProblem(reference, "XOOPS: use the core spelling xoops_getHandler()",
-                        ProblemHighlightType.WEAK_WARNING, RenameCallFix(name, "xoops_getHandler"))
-                }
-                if (!byRef && assignment?.value != reference) return
-                val variable = assignment.variable as? Variable ?: return
-                val target = RenameHandlerFix.targetFor(variable) ?: return
-                holder.registerProblem(variable, "XOOPS: rename ${variable.text} to $$target using PhpStorm refactoring",
-                    ProblemHighlightType.WEAK_WARNING, RenameHandlerFix(variable.name, target))
-            }
+        // One edit so a batch rename cannot invalidate the enclosing reference assignment.
+        private fun removeReference(assignment: AssignmentExpression, call: FunctionReference, spelling: String? = null): Boolean {
+            val variable = assignment.variable as? Variable ?: return false
+            val prefix = byReference.find(assignment.text)?.value ?: return false
+            if (assignment.text != prefix + call.text) return false
+            val value = if (spelling == null) call.text else call.text.replaceFirst(call.name ?: return false, spelling)
+            suggest(assignment, "Assign the returned object without &", "${variable.text} = $value")
+            return true
+        }
 
-            override fun visitPhpMethodReference(reference: MethodReference) {
-                if (!reference.name.equals("getInstance", true) || reference.parameters.isNotEmpty()) return
-                val receiver = reference.classReference as? ClassReference ?: return
-                if (!receiver.fqn.equals("\\MyTextSanitizer", true) || skipConvention(reference.containingFile)) return
-                val assignment = PsiTreeUtil.getParentOfType(reference, AssignmentExpression::class.java) ?: return
-                removeReference(assignment, reference)
-            }
+        override fun visitPhpArrayAccessExpression(expression: ArrayAccessExpression) {
+            if ((expression.value as? Variable)?.name != "xoopsConfig") return
+            val key = expression.index?.value as? ConstantReference ?: return
+            if (key.text != "sitename" || skipConvention(expression.containingFile) ||
+                PsiTreeUtil.getParentOfType(expression, StringLiteralExpression::class.java) != null || key.resolve() != null) return
+            suggest(key, "Quote the XOOPS site name key to avoid an undefined constant on PHP 8", "'sitename'")
+        }
 
-            // One edit so a batch rename cannot invalidate the enclosing reference assignment.
-            private fun removeReference(assignment: AssignmentExpression, call: FunctionReference, spelling: String? = null): Boolean {
-                val variable = assignment.variable as? Variable ?: return false
-                val prefix = byReference.find(assignment.text)?.value ?: return false
-                if (assignment.text != prefix + call.text) return false
-                val value = if (spelling == null) call.text else call.text.replaceFirst(call.name ?: return false, spelling)
-                suggest(assignment, "Assign the returned object without &", "${variable.text} = $value")
-                return true
-            }
+        override fun visitPhpAssignmentExpression(assignmentExpression: AssignmentExpression) {
+            val target = assignmentExpression.variable as? ArrayAccessExpression ?: return
+            val variable = target.value as? Variable ?: return
+            if (variable.name != "xoopsOption" || (target.index?.value as? StringLiteralExpression)?.contents != "template_main" ||
+                Php.enclosingFunction(target) != null || skipConvention(target.containingFile)) return
+            suggest(variable, "Set the global template explicitly before loading the core header", "\$GLOBALS['xoopsOption']")
+        }
 
-            override fun visitPhpArrayAccessExpression(expression: ArrayAccessExpression) {
-                if ((expression.value as? Variable)?.name != "xoopsConfig") return
-                val key = expression.index?.value as? ConstantReference ?: return
-                if (key.text != "sitename" || skipConvention(expression.containingFile) ||
-                    PsiTreeUtil.getParentOfType(expression, StringLiteralExpression::class.java) != null || key.resolve() != null) return
-                suggest(key, "Quote the XOOPS site name key to avoid an undefined constant on PHP 8", "'sitename'")
-            }
+        override fun visitPhpWhile(whileStatement: While) {
+            val assignment = Php.unwrap(whileStatement.condition) as? AssignmentExpression ?: return
+            val call = assignment.value as? MethodReference ?: return
+            if (assignment.variable !is Variable || !call.name.equals("fetchArray", true) || call.parameters.size != 1 ||
+                skipConvention(call.containingFile) || !Php.isDatabaseCall(call)) return
+            // Older mysqli wrappers may return null at EOF, which would make this loop infinite.
+            val version = XoopsCore.version(call.containingFile) ?: return
+            if (version < XoopsCore.Version(2, 5, 12)) return
+            suggest(assignment, "Test fetchArray() explicitly for end of data", "false !== (${assignment.text})")
+        }
 
-            override fun visitPhpAssignmentExpression(assignmentExpression: AssignmentExpression) {
-                val target = assignmentExpression.variable as? ArrayAccessExpression ?: return
-                val variable = target.value as? Variable ?: return
-                if (variable.name != "xoopsOption" || (target.index?.value as? StringLiteralExpression)?.contents != "template_main" ||
-                    Php.enclosingFunction(target) != null || skipConvention(target.containingFile)) return
-                suggest(variable, "Set the global template explicitly before loading the core header", "\$GLOBALS['xoopsOption']")
-            }
+        override fun visitPhpBinaryExpression(expression: BinaryExpression) {
+            val op = expression.operation ?: return
+            if (!op.text.equals("or", true) || expression.parent !is Statement ||
+                expression.parent.text.trimEnd(';', ' ', '\t') != expression.text) return
+            val right = expression.rightOperand ?: return
+            val errorHandler = right is MethodReference && right.name == "show" && right.classReference?.text == "\$eh"
+            if (!errorHandler && !right.text.startsWith("exit(") && !right.text.startsWith("die(")) return
+            val left = expression.leftOperand ?: return
+            val call = (if (left is AssignmentExpression) left.value else left) as? MethodReference ?: return
+            if (!Php.isCall(call, "query", "exec", "queryF") || skipConvention(call.containingFile) || !Php.isDatabaseCall(call)) return
+            val offset = op.textRange.startOffset - expression.textRange.startOffset
+            val updated = expression.text.replaceRange(offset, offset + op.textLength, "||")
+            // || binds tighter than =. Keep the database result, not the Boolean.
+            val replacement = if (left is AssignmentExpression) "(${left.text})" + updated.drop(left.textLength) else updated
+            suggest(expression, "Use || for the database failure check", replacement)
+        }
 
-            override fun visitPhpWhile(whileStatement: While) {
-                val assignment = Php.unwrap(whileStatement.condition) as? AssignmentExpression ?: return
-                val call = assignment.value as? MethodReference ?: return
-                if (assignment.variable !is Variable || !call.name.equals("fetchArray", true) || call.parameters.size != 1 ||
-                    skipConvention(call.containingFile) || !Php.isDatabaseCall(call)) return
-                // Older mysqli wrappers may return null at EOF, which would make this loop infinite.
-                val version = XoopsCore.version(call.containingFile) ?: return
-                if (version < XoopsCore.Version(2, 5, 12)) return
-                suggest(assignment, "Test fetchArray() explicitly for end of data", "false !== (${assignment.text})")
-            }
+        override fun visitPhpMethod(method: Method) {
+            if (method.name != "__construct" || skipConvention(method.containingFile)) return
+            val param = method.parameters.singleOrNull() ?: return
+            if (param.name != "db" || !dbParam.matches(param.text)) return
+            val base = method.containingClass?.extendsList?.referenceElements?.singleOrNull()?.fqn
+            if (base !in setOf("\\XoopsObjectHandler", "\\XoopsPersistableObjectHandler")) return
+            val parent = Php.methodCalls(method, "__construct").singleOrNull() ?: return
+            if (parent.classReference?.text != "parent" || parent.parameters.firstOrNull()?.text != "\$db") return
+            val nullable = '=' in param.text
+            if (nullable && base != "\\XoopsPersistableObjectHandler") return
+            val typed = if (nullable) "?\\XoopsDatabase \$db = null" else "\\XoopsDatabase \$db"
+            holder.registerProblem(param, "XOOPS: type the handler database parameter as $typed (review callers)",
+                ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(param.text, typed, family = "Type the XOOPS handler database parameter"))
+        }
 
-            override fun visitPhpBinaryExpression(expression: BinaryExpression) {
-                val op = expression.operation ?: return
-                if (!op.text.equals("or", true) || expression.parent !is Statement ||
-                    expression.parent.text.trimEnd(';', ' ', '\t') != expression.text) return
-                val right = expression.rightOperand ?: return
-                val errorHandler = right is MethodReference && right.name == "show" && right.classReference?.text == "\$eh"
-                if (!errorHandler && !right.text.startsWith("exit(") && !right.text.startsWith("die(")) return
-                val left = expression.leftOperand ?: return
-                val call = (if (left is AssignmentExpression) left.value else left) as? MethodReference ?: return
-                if (!Php.isCall(call, "query", "exec", "queryF") || skipConvention(call.containingFile) || !Php.isDatabaseCall(call)) return
-                val offset = op.textRange.startOffset - expression.textRange.startOffset
-                val updated = expression.text.replaceRange(offset, offset + op.textLength, "||")
-                // || binds tighter than =. Keep the database result, not the Boolean.
-                val replacement = if (left is AssignmentExpression) "(${left.text})" + updated.drop(left.textLength) else updated
-                suggest(expression, "Use || for the database failure check", replacement)
-            }
+        override fun visitComment(comment: PsiComment) = checkHomepage(comment)
 
-            override fun visitPhpMethod(method: Method) {
-                if (method.name != "__construct" || skipConvention(method.containingFile)) return
-                val param = method.parameters.singleOrNull() ?: return
-                if (param.name != "db" || !dbParam.matches(param.text)) return
-                val base = method.containingClass?.extendsList?.referenceElements?.singleOrNull()?.fqn
-                if (base !in setOf("\\XoopsObjectHandler", "\\XoopsPersistableObjectHandler")) return
-                val parent = Php.methodCalls(method, "__construct").singleOrNull() ?: return
-                if (parent.classReference?.text != "parent" || parent.parameters.firstOrNull()?.text != "\$db") return
-                val nullable = '=' in param.text
-                if (nullable && base != "\\XoopsPersistableObjectHandler") return
-                val typed = if (nullable) "?\\XoopsDatabase \$db = null" else "\\XoopsDatabase \$db"
-                holder.registerProblem(param, "XOOPS: type the handler database parameter as $typed (review callers)",
-                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(param.text, typed, family = "Type the XOOPS handler database parameter"))
-            }
+        override fun visitPhpStringLiteralExpression(literal: StringLiteralExpression) = checkHomepage(literal)
 
-            override fun visitComment(comment: PsiComment) = checkHomepage(comment)
-
-            override fun visitPhpStringLiteralExpression(literal: StringLiteralExpression) = checkHomepage(literal)
-
-            private fun checkHomepage(element: PsiElement) {
-                if (homepage.containsMatchIn(element.text) && !skipConvention(element.containingFile)) {
-                    suggest(element, "Use HTTPS for the XOOPS homepage", homepage.replace(element.text, "https://www.xoops.org"))
-                }
+        private fun checkHomepage(element: PsiElement) {
+            if (homepage.containsMatchIn(element.text) && !skipConvention(element.containingFile)) {
+                suggest(element, "Use HTTPS for the XOOPS homepage", homepage.replace(element.text, "https"))
             }
         }
+    }
 }
 
 private class RenameHandlerFix(private val old: String, private val target: String) : XoopsFix(), BatchQuickFix {

@@ -28,5 +28,5 @@ class OptionalHandler extends XoopsPersistableObjectHandler {
 class Other { function __construct(&$db) {} }
 echo '<? echo example ?>';
 ?>
-<a href="<? echo XOOPS_URL; ?>"><? echo($name); ?></a>
+<a href="<? echo XOOPS_URL; ?>"><?echo($name); ?></a>
 <?= $name ?>

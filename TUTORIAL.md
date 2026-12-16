@@ -144,8 +144,8 @@ creating a stub; skip `system_*`, other modules and Smarty comments).
    warnings. Neither has a fix on purpose.
 5. **Deprecated core API.** `parent::XoopsObject()` → `parent::__construct()`,
    `destoryVars()` → `destroyVars()`, `$tpl->assign_by_ref()` → `assignByRef()`
-   with Alt+Enter. Try a single ordered `makeMySelBox()` dropdown for the `XoopsObjectTree`
-   fix or `xoops_getModuleOption()` with a local module helper for `getConfig()`.
+   with Alt+Enter. Try a function-local `makeMySelBox()` dropdown with integer keys declared in
+   `sql/mysql.sql` for the `XoopsObjectTree` fix or `xoops_getModuleOption()` with a local module helper for `getConfig()`.
    Selected sanitizer calls have fixes. Native escaping requires the optional HTML inspection.
    Review tree traversal and `XOBJ_DTYPE_UNICODE_*` conversions manually.
 6. **`$HTTP_POST_VARS`** is an error with a rename to `$_POST`.

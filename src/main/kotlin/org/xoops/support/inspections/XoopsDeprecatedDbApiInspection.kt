@@ -32,17 +32,7 @@ class XoopsDeprecatedDbApiInspection : XoopsInspection() {
         return object : PhpElementVisitor() {
             override fun visitPhpMethodReference(reference: MethodReference) {
                 val name = reference.name ?: return
-                if (name.equals("getInstance", true)) {
-                    val receiver = reference.classReference as? ClassReference ?: return
-                    if (!receiver.fqn.equals("\\Database", true) || !legacyFactory.matches(reference.text)) return
-                    val file = reference.containingFile
-                    // Legacy comment callbacks sometimes have no other XOOPS identifier.
-                    if (skip(file) || XoopsPaths.isThirdParty(file) ||
-                        (!XoopsPaths.isXoopsCode(file) && XoopsPaths.moduleRoot(file.virtualFile) == null)) return
-                    holder.registerProblem(reference, "XOOPS: Database::getInstance() is deprecated, use the database factory",
-                        ProblemHighlightType.LIKE_DEPRECATED, ReplaceTextFix(reference.text, "\\XoopsDatabaseFactory::getDatabaseConnection()"))
-                    return
-                }
+                if (name.equals("getInstance", true)) return checkFactory(holder, reference)
                 if (!"quoteString".equals(name, true) && !"queryF".equals(name, true)) return
                 if (skipConvention(reference.containingFile)) return
                 if (!Php.isDatabaseCall(reference)) return
@@ -57,6 +47,17 @@ class XoopsDeprecatedDbApiInspection : XoopsInspection() {
                 }
             }
         }
+    }
+
+    private fun checkFactory(holder: ProblemsHolder, reference: MethodReference) {
+        val receiver = reference.classReference as? ClassReference ?: return
+        if (!receiver.fqn.equals("\\Database", true) || !legacyFactory.matches(reference.text)) return
+        val file = reference.containingFile
+        // Legacy comment callbacks sometimes have no other XOOPS identifier.
+        if (skip(file) || XoopsPaths.isThirdParty(file) ||
+            (!XoopsPaths.isXoopsCode(file) && XoopsPaths.moduleRoot(file.virtualFile) == null)) return
+        holder.registerProblem(reference, "XOOPS: Database::getInstance() is deprecated, use the database factory",
+            ProblemHighlightType.LIKE_DEPRECATED, ReplaceTextFix(reference.text, "\\XoopsDatabaseFactory::getDatabaseConnection()"))
     }
 
     private val legacyFactory = Regex("""\\?Database\s*::\s*getInstance\s*\(\s*\)""", RegexOption.IGNORE_CASE)

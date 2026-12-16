@@ -23,7 +23,7 @@ class XoopsHtmlOutputInspection : XoopsInspection() {
                     skipConvention(reference.containingFile)) return
                 val arg = reference.singleSanitizerArgument() ?: return
                 holder.registerProblem(reference, "XOOPS: replace \$myts->${reference.name}() with htmlspecialchars() after reviewing entities and charset",
-                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, "htmlspecialchars($arg)", family = "Use PHP htmlspecialchars()"))
+                    ProblemHighlightType.WEAK_WARNING, ReplaceTextFix(reference.text, "\\htmlspecialchars($arg, \\ENT_QUOTES | \\ENT_SUBSTITUTE, 'UTF-8')", family = "Use PHP htmlspecialchars()"))
             }
 
             override fun visitPhpStringLiteralExpression(literal: StringLiteralExpression) {
@@ -31,7 +31,9 @@ class XoopsHtmlOutputInspection : XoopsInspection() {
                 var output: PsiElement = literal
                 while (output.parent is ConcatenationExpression) output = output.parent
                 if (output.parent !is PhpEchoStatement) return
-                var html = simpleTag.replace(literal.text, "<$1>")
+                // Only edit plain text interspersed with void tags, never nested markup or attributes.
+                val standalone = output == literal && '<' !in simpleTag.replace(literal.text, "")
+                var html = if (standalone) simpleTag.replace(literal.text, "<$1>") else literal.text
                 // For concatenated meta tags only touch the quoted closing fragment.
                 if (output is ConcatenationExpression && output.rightOperand == literal &&
                     metaStart.matches(output.leftOperand?.text.orEmpty()) && html.drop(1).startsWith("' />")) {

@@ -105,6 +105,7 @@ HTML). `isset()` and a strict null comparison become `hasVar()`; `isset ? : 'd'`
 other read gets the byte-identical raw accessor `getVar(key, null, hash, 'none', MASK_ALLOW_RAW | MASK_NO_TRIM)`.
 `$_REQUEST` maps to the library's `'default'` hash. A separate batch action removes standalone
 `if (isset($_GET)) { ... }` and `if (isset($_POST)) { ... }` wrappers while retaining their bodies.
+The action skips arrays reassigned elsewhere in the file.
 It skips alternative branches, compound conditions, keyed checks and earlier direct resets of the array.
 
 ### XoopsLegacySuperglobal — $HTTP_POST_VARS and other removed superglobals
@@ -114,8 +115,8 @@ It skips alternative branches, compound conditions, keyed checks and earlier dir
 ### XoopsSqlConcat — Request value concatenated into SQL
 `$_GET['id']`, `$_POST[…]`, `$_REQUEST[…]` or `Request::getString()` concatenated into the SQL that reaches `query()`,
 `exec()` or `queryF()`, with no `quote()`, `(int)` or `intval()` around it. The `$sql` variable is followed back to
-its assignment in the same block. For a matching numeric ID comparison at the end of a query or
-a `sprintf()` format ending in `%u`, the fix changes `\Xmf\Request::getText('aid', '', 'GET')` to
+its assignment in the same block. For a matching ID comparison at the end of
+a `sprintf()` format using `%u`, the fix changes `\Xmf\Request::getText('aid', '', 'GET')` to
 `\Xmf\Request::getInt('aid', 0, 'GET')`. Review the column type and the zero default. Other inputs need manual review.
 
 ### XoopsOrderBy — ORDER BY built from getSort()/getOrder() or the request
@@ -234,7 +235,8 @@ table being created, never the REFERENCES target, so the key dangles; a plain IN
 silently writes nothing. Hard-coded prefix: `xoops_`, `{prefix}` and `%s` are not installer tokens. `ENGINE=MyISAM`
 (weak): no transactions, no row locks; InnoDB has supported FULLTEXT since MySQL 5.6. Not reported on the core
 installer schema under `install/sql/`. The fix changes `ENGINE=MyISAM` to `ENGINE=InnoDB` on straightforward
-module `CREATE TABLE` definitions without foreign keys. This affects fresh installations only.
+module `CREATE TABLE` definitions without foreign keys. An `AUTO_INCREMENT` column must be the sole
+column of an explicit `PRIMARY KEY` clause. This affects fresh installations only.
 
 ### XoopsUpdateCreatesTable — CREATE TABLE that no module update path creates
 XOOPS runs `sql/mysql.sql` only on a fresh install. When a site updates a module it already has, that file is not
@@ -290,8 +292,9 @@ Use `require_once __DIR__ . '/header.php'` for a sibling header and keep `XOOPS_
 core header or footer. Standalone parent-directory includes use `dirname(__DIR__)` or
 `dirname(__DIR__, 2)` according to depth. Matching `file_exists()` and `is_file()` paths have their own fixes.
 Includes of a module's own files under `XOOPS_ROOT_PATH . '/modules/…'` can use the current copy's directory.
-The declared module name must match and the file or directory must exist locally. Standalone includes use
-`require` or `require_once`. Includes used as values keep their original keyword.
+The declared module name must match and the file or directory must exist locally. Bootstrap files and
+verified module paths use `require` or `require_once`. Optional parent paths and includes used as values
+keep their original keyword. Bare headers and footers without a sibling keep their existing search path.
 Check the intended base directory and whether the file is required. A missing required file stops the request.
 
 ### XoopsLegacyPhp — Legacy XOOPS module PHP conventions
@@ -312,7 +315,8 @@ Check the intended base directory and whether the file is required. A missing re
 - Upgrade `http://www.xoops.org/` links in PHP comments and strings to HTTPS.
 
 ### XoopsHtmlOutput — Optional HTML output and native escaping migration
-Enable this inspection for HTML pages where PHP escaping is intended. Inspect Code and Alt+Enter offer `htmlspecialchars()`
+Enable this inspection for HTML pages where PHP escaping is intended. Inspect Code and Alt+Enter offer
+`\htmlspecialchars()` with `ENT_QUOTES | ENT_SUBSTITUTE` and UTF-8
 for a single positional argument to `$myts->htmlSpecialChars()`, `makeTboxData4Show()` or `makeTboxData4Edit()`.
 Check ampersands, the character set and null inputs. Simple `br`, `hr`, `wbr` and recognized concatenated
 `meta` tags in echoed strings can drop their closing slash. Skip this change for XML and XHTML.
@@ -495,10 +499,10 @@ can become `$helper->getConfig('key', false)`. This preserves the missing-key fa
 action assumes the current module for calls that omit the directory. Review this choice because the old
 function passes an empty directory in that case. Unknown and cross-module targets need manual review.
 
-For a table-backed `XoopsTree` with one ordered `makeMySelBox()` call, the dropdown fix changes the loader,
+For a function-local `XoopsTree` with one ordered `makeMySelBox()` call, the dropdown fix changes the loader,
 queries the ID, parent and title at the point of use, builds `XoopsObject` nodes and renders the
-`XoopsObjectTree` select. Check the module for other users of a shared global and review the rendered markup.
-Path lookup, child arrays and multiple consumers require manual conversion.
+`XoopsObjectTree` select. The active `sql/mysql.sql` must declare integer ID and parent columns.
+Shared trees, path lookup, child arrays and multiple consumers require manual conversion.
 
 For `$myts->makeTareaData4Show($text)`, use `$myts->displayTarea($text, 1)` to keep the legacy HTML
 default. Explicit positional flags are preserved. On modern targets, `$myts->makeTboxData4Save($value)`

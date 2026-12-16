@@ -5,8 +5,10 @@ foreach (\Xmf\Request::get('GET') as $key => $value) {
     $values[$key] = $value;
 }
 function postValues() {
-    foreach (\Xmf\Request::get('POST') as $key => $value) {
-        $values[$key] = $value;
+    if (isset($_POST)) {
+        foreach (\Xmf\Request::get('POST') as $key => $value) {
+            $values[$key] = $value;
+        }
     }
 }
 if (isset($_POST) && $enabled) { run(); }
@@ -15,3 +17,5 @@ if (isset($_GET, $other)) { run(); }
 if (!isset($_GET)) { stop(); }
 unset($_POST);
 if (isset($_POST)) { stop(); }
+run(); // keep
+ nextStep();

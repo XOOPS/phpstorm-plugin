@@ -8,7 +8,7 @@ class UserBirthday
         $utility = new Utility();
         if ($this->pictureExists()) {
             $unlinkPath = @($utility::getModuleOption('folder_path') . '/' . $this->getVar('birthday_photo'));
-            if (\is_file($unlinkPath)) {
+            if (@\is_file($unlinkPath)) {
                 @\unlink($unlinkPath);
             }
         }
@@ -18,7 +18,7 @@ class UserBirthday
     public function cleanup($src_path, $keep_original, $unlinkPath)
     {
         if (!$keep_original) {
-            if (\is_file($src_path)) {
+            if (@\is_file($src_path)) {
                 @\unlink($src_path);
             }
         }

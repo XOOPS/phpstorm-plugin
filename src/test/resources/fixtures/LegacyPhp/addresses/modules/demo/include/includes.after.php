@@ -6,3 +6,5 @@ require_once __DIR__ . '/comment_functions.php';
 if (file_exists(__DIR__ . '/' . $name)) {
     require_once __DIR__ . '/' . $name;
 }
+include 'header.php';
+include_once 'footer.php';

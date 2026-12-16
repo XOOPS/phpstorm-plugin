@@ -7,7 +7,7 @@ require 'include/functions.php';
 include_once 'header.php';
 include "footer.php";
 include '../../mainfile.php';
-if (file_exists('../language/' .$xoopsConfig['language']. '/main.php')) {
+if (file_exists(('../language/' .$xoopsConfig['language']. '/main.php'))) {
     include '../language/' .$xoopsConfig['language']. '/main.php';
 }
 include_once '../../../include/cp_header.php';
@@ -15,3 +15,6 @@ include'../mainfile.php';
 include '../optional.php';
 $optional = include '../optional.php';
 echo "include '../sample.php';";
+if (is_file(('../config.php'))) {
+    $config = include '../config.php';
+}

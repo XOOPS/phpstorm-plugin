@@ -659,7 +659,11 @@ private class RemoveSuperglobalCheckFix : XoopsFix() {
         val indent = Php.lineIndent(branch)
         val body = branch.text.substringAfter('{').dropLast(1).trimIndent().trim()
         if (body.isEmpty()) Edits.deleteStatementLine(project, branch)
-        else Edits.replace(project, branch, body.replace("\n", "\n$indent"))
+        else {
+            val last = PsiTreeUtil.prevVisibleLeaf(PsiTreeUtil.getDeepestLast(branch))
+            val end = if (last is com.intellij.psi.PsiComment && !last.text.startsWith("/*")) "\n$indent" else ""
+            Edits.replace(project, branch, body.replace("\n", "\n$indent") + end)
+        }
     }
 
     companion object {
@@ -674,8 +678,11 @@ private class RemoveSuperglobalCheckFix : XoopsFix() {
             // Reindenting multiline literals or inline HTML could change their contents.
             if ("?>" in body.text || "<<<" in body.text ||
                 PsiTreeUtil.findChildrenOfType(body, StringLiteralExpression::class.java).any { '\n' in it.text }) return null
+            // An assignment later in the file can run before a function containing this guard.
+            val inFunction = Php.enclosingFunction(variable) != null
             val changed = PsiTreeUtil.findChildrenOfType(variable.containingFile, Variable::class.java).any {
-                it.name == variable.name && it.textOffset < variable.textOffset && it.parent !is PhpIsset &&
+                it.name == variable.name && (inFunction || it.textOffset < variable.textOffset) &&
+                    it.parent !is PhpIsset &&
                     it.parent !is ArrayAccessExpression && !XoopsSuperglobalInspection.Rewrite.bareReadable(it)
             }
             return branch.takeUnless { changed }

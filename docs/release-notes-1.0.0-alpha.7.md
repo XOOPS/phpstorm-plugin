@@ -32,7 +32,8 @@ The **Optional HTML output and native escaping migration** inspection is off by 
 Enable it under **Settings → Editor → Inspections → XOOPS** and check rendered pages after
 changing escaping or HTML void tags.
 
-The `XoopsObjectTree` conversion covers a single ordered `makeMySelBox()` dropdown. Check the
+The `XoopsObjectTree` conversion covers a single ordered `makeMySelBox()` dropdown inside a function.
+The installer schema must confirm integer keys. Review shared trees manually. Check the
 generated markup and migrate path and child lookups manually. Review constructor callers before
 accepting a database type. If `xoops_getModuleOption()` omitted the directory, use the separate
 current-module action only when that module owns the setting.

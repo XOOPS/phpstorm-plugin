@@ -6,3 +6,5 @@ include_once XOOPS_ROOT_PATH . '/modules/demo/include/comment_functions.php';
 if (file_exists(XOOPS_ROOT_PATH . '/modules/demo/include/' . $name)) {
     include_once XOOPS_ROOT_PATH . '/modules/demo/include/' . $name;
 }
+include 'header.php';
+include_once 'footer.php';

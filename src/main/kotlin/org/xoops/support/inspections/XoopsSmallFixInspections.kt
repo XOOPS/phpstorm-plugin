@@ -372,7 +372,8 @@ private class GuardUnlinkFix : XoopsFix() {
                 }
                 append("$path = $value;\n$indent")
             }
-            append("if (\\is_file($path)) {\n$indent$step$deletion\n$indent}")
+            val check = if (statement.text.startsWith('@')) "@\\is_file" else "\\is_file"
+            append("if ($check($path)) {\n$indent$step$deletion\n$indent}")
         }
         Edits.replace(project, statement, code)
     }

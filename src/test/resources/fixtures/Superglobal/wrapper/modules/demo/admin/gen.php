@@ -19,3 +19,6 @@ if (isset($_GET, $other)) { run(); }
 if (!isset($_GET)) { stop(); }
 unset($_POST);
 if (isset($_POST)) { stop(); }
+if (isset($_GET)) {
+    run(); // keep
+} nextStep();

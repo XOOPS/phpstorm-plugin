@@ -373,9 +373,9 @@ class XoopsSqlConcatInspection : XoopsInspection() {
                     else -> sql
                 }
                 val parts = operands(expression)
-                for ((index, operand) in parts.withIndex()) {
+                for (operand in parts) {
                     val raw = rawRequestValue(operand) ?: continue
-                    val fix = integerIdFix(raw, parts, index)
+                    val fix = integerIdFix(raw, parts)
                     holder.registerProblem(
                         raw,
                         "XOOPS: request value concatenated into SQL — quote() a string, cast an id with (int), allow-list an identifier",
@@ -389,27 +389,19 @@ class XoopsSqlConcatInspection : XoopsInspection() {
     companion object {
         private val requestText = Regex("""\\Xmf\\Request::getText\(\s*(['"])(\w+)\1\s*,\s*(['"])\3\s*,\s*(['"])(GET|POST)\4\s*\)""")
 
-        private fun integerIdFix(raw: PsiElement, parts: List<PsiElement>, index: Int): ReplaceTextFix? {
+        private fun integerIdFix(raw: PsiElement, parts: List<PsiElement>): ReplaceTextFix? {
             if (raw !is MethodReference) return null
             val match = requestText.matchEntire(raw.text) ?: return null
             val key = match.groupValues[2]
             if (!key.endsWith("id", true)) return null
             val comparison = Regex("""(?i)\bWHERE\s+$key\s*=\s*$""")
-            val operand = parts[index]
-            if (operand == raw) {
-                // Without a numeric placeholder, avoid guessing from suffixes like uuid or valid.
-                if (!Regex("""(?i)(?:[a-z]?id|requestid|[a-z]\w*_id)""").matches(key)) return null
-                val previous = parts.getOrNull(index - 1) as? StringLiteralExpression ?: return null
-                if (!comparison.containsMatchIn(previous.contents) ||
-                    parts.drop(index + 1).any { it.text !in setOf("''", "\"\"") }) return null
-            } else {
-                if (operand !is FunctionReference || operand is MethodReference || !Php.isCall(operand, "sprintf") ||
-                    operand.parameters.lastOrNull() != raw || parts.size != 1) return null
-                val format = Php.firstStringArg(operand) ?: return null
-                if (!format.endsWith("%u") || !comparison.containsMatchIn(format.dropLast(2)) ||
-                    format.count { it == '%' } != operand.parameters.size - 1 ||
-                    Regex("""%(?![sudf])""").containsMatchIn(format)) return null
-            }
+            // A column named "id" can store a string. Only a numeric format proves conversion.
+            val operand = parts.singleOrNull() as? FunctionReference ?: return null
+            if (operand is MethodReference || !Php.isCall(operand, "sprintf") || operand.parameters.lastOrNull() != raw) return null
+            val format = Php.firstStringArg(operand) ?: return null
+            if (!format.endsWith("%u") || !comparison.containsMatchIn(format.dropLast(2)) ||
+                format.count { it == '%' } != operand.parameters.size - 1 ||
+                Regex("""%(?![sudf])""").containsMatchIn(format)) return null
             return ReplaceTextFix(raw.text, "\\Xmf\\Request::getInt(${raw.parameters.first().text}, 0, ${raw.parameters.last().text})",
                 family = "Read the numeric ID with XMF Request::getInt()")
         }
