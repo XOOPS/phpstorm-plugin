@@ -19,6 +19,7 @@ import com.jetbrains.php.lang.psi.elements.ForeachStatement
 import com.jetbrains.php.lang.psi.elements.Function
 import com.jetbrains.php.lang.psi.elements.FunctionReference
 import com.jetbrains.php.lang.psi.elements.Global
+import com.jetbrains.php.lang.psi.elements.GroupStatement
 import com.jetbrains.php.lang.psi.elements.If
 import com.jetbrains.php.lang.psi.elements.MethodReference
 import com.jetbrains.php.lang.psi.elements.MultiassignmentExpression
@@ -110,11 +111,15 @@ class XoopsSuperglobalInspection : XoopsInspection() {
                             ProblemHighlightType.WEAK_WARNING,
                             RemoveSuperglobalFromGlobalFix(name),
                         )
-                        is PhpIsset -> holder.registerProblem(
-                            variable as PsiElement,
-                            "XOOPS: ${mixed}isset(\$$name) is always true — a superglobal always exists; drop the check",
-                            ProblemHighlightType.WEAK_WARNING,
-                        )
+                        is PhpIsset -> {
+                            val fixes = if (RemoveSuperglobalCheckFix.wrapper(variable) != null)
+                                arrayOf(RemoveSuperglobalCheckFix()) else emptyArray()
+                            holder.registerProblem(
+                                variable as PsiElement,
+                                "XOOPS: ${mixed}isset(\$$name) checks the entire request array, which PHP normally initializes",
+                                ProblemHighlightType.WEAK_WARNING, *fixes,
+                            )
+                        }
                         is AssignmentExpression -> if ((bare.parent as AssignmentExpression).variable == bare) holder.registerProblem(
                             variable as PsiElement,
                             "XOOPS: ${mixed}assigning \$$name rewrites the request for every later reader, Xmf\\Request included — " +
@@ -640,6 +645,40 @@ class XoopsSuperglobalInspection : XoopsInspection() {
                 .flatMap { it.declarations.toList() }
                 .any { it.aliasName == null && it.targetReference?.fqn?.trimStart('\\').equals("Xmf\\Request", true) }
             return if (imported) "Request" else "\\Xmf\\Request"
+        }
+    }
+}
+
+/** Drop only a standalone if around the entire request array. Keep the live body, including comments. */
+private class RemoveSuperglobalCheckFix : XoopsFix() {
+    override fun getFamilyName() = "Remove redundant isset() around the request array"
+
+    override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
+        val variable = descriptor.psiElement as? Variable ?: return
+        val branch = wrapper(variable) ?: return
+        val indent = Php.lineIndent(branch)
+        val body = branch.text.substringAfter('{').dropLast(1).trimIndent().trim()
+        if (body.isEmpty()) Edits.deleteStatementLine(project, branch)
+        else Edits.replace(project, branch, body.replace("\n", "\n$indent"))
+    }
+
+    companion object {
+        private val opening = Regex("""(?i)if\s*\(\s*isset\s*\(\s*[$]_(?:GET|POST)\s*\)\s*\)\s*\{""")
+
+        fun wrapper(variable: Variable): If? {
+            val branch = Php.statementInBlock(variable) as? If ?: return null
+            val body = branch.statement as? GroupStatement ?: return null
+            if (variable.parent !is PhpIsset || Php.unwrap(branch.condition) != variable.parent ||
+                branch.elseBranch != null || branch.textRange.endOffset != body.textRange.endOffset ||
+                !branch.text.endsWith('}') || opening.matchAt(branch.text, 0) == null) return null
+            // Reindenting multiline literals or inline HTML could change their contents.
+            if ("?>" in body.text || "<<<" in body.text ||
+                PsiTreeUtil.findChildrenOfType(body, StringLiteralExpression::class.java).any { '\n' in it.text }) return null
+            val changed = PsiTreeUtil.findChildrenOfType(variable.containingFile, Variable::class.java).any {
+                it.name == variable.name && it.textOffset < variable.textOffset && it.parent !is PhpIsset &&
+                    it.parent !is ArrayAccessExpression && !XoopsSuperglobalInspection.Rewrite.bareReadable(it)
+            }
+            return branch.takeUnless { changed }
         }
     }
 }

@@ -234,10 +234,11 @@ class XoopsUnlinkInspection : XoopsInspection() {
                 }
                 val keys = setOfNotNull(normalize(arg.text), alias?.let { normalize(it.text) }) + spl
                 if (dominated(reference, keys)) return
+                val fixes = if (GuardUnlinkFix.statement(reference) != null) arrayOf(GuardUnlinkFix()) else emptyArray()
                 holder.registerProblem(
                     reference as PsiElement,
                     "XOOPS: unlink() without an is_file() check on the same path",
-                    ProblemHighlightType.WEAK_WARNING,
+                    ProblemHighlightType.WEAK_WARNING, *fixes,
                 )
             }
         }
@@ -344,6 +345,48 @@ class XoopsUnlinkInspection : XoopsInspection() {
         val body = PsiTreeUtil.getChildOfType(prev, GroupStatement::class.java) ?: return false
         return body.statements.any { exits(it, key) } && prev.catchClauses.all { c ->
             Php.terminates(PsiTreeUtil.getChildOfType(c, GroupStatement::class.java))
+        }
+    }
+}
+
+private class GuardUnlinkFix : XoopsFix() {
+    override fun getFamilyName() = "Guard unlink() with is_file()"
+
+    override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
+        val call = descriptor.psiElement as? FunctionReference ?: return
+        val statement = statement(call) ?: return
+        val arg = call.parameters.single()
+        val indent = Php.lineIndent(statement)
+        val step = if ('\t' in indent) "\t" else "    "
+        val simple = arg is Variable && arg.text == "\$${arg.name}"
+        val path = if (simple) arg.text else Php.freshVariable(call, "unlinkPath")
+        val start = arg.textRange.startOffset - statement.textRange.startOffset
+        val deletion = statement.text.replaceRange(start, start + arg.textLength, path)
+        val code = buildString {
+            if (!simple) {
+                // @ on the original call also suppressed warnings during argument evaluation.
+                val value = when {
+                    statement.text.startsWith('@') -> "@(${arg.text})"
+                    arg is BinaryExpression && arg.operation?.text?.lowercase() in setOf("or", "and", "xor") -> "(${arg.text})"
+                    else -> arg.text
+                }
+                append("$path = $value;\n$indent")
+            }
+            append("if (\\is_file($path)) {\n$indent$step$deletion\n$indent}")
+        }
+        Edits.replace(project, statement, code)
+    }
+
+    companion object {
+        private val opening = Regex("""(?i)\\?unlink\s*\(\s*""")
+
+        fun statement(call: FunctionReference): PsiElement? {
+            val arg = call.parameters.singleOrNull()?.takeIf(Php::isPositional) ?: return null
+            val start = arg.textRange.startOffset - call.textRange.startOffset
+            if (!opening.matches(call.text.take(start))) return null
+            val statement = Php.statementInBlock(call) ?: return null
+            // Do not turn an assignment, return, or unbraced branch into multiple statements.
+            return statement.takeIf { it.text.removePrefix("@").trimStart() == "${call.text};" }
         }
     }
 }

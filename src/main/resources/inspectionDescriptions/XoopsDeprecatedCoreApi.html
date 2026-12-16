@@ -14,5 +14,17 @@ replacement takes the same arguments (<code>destoryVars</code> &rarr; <code>dest
 <code>parent::XoopsObject()</code> &rarr; <code>parent::__construct()</code>, <code>assign_by_ref</code> &rarr;
 <code>assignByRef</code> &hellip;). The UNICODE dtypes are never renamed: they decide how stored rows
 are decoded.</p>
+<p>For a single argument, <code>makeTareaData4Show()</code> becomes <code>displayTarea($text, 1)</code>
+to keep the original HTML setting. On modern targets <code>makeTboxData4Save()</code> and <code>makeTareaData4Save()</code> use database
+escaping without adding SQL quotes.</p>
+<p>For a table-backed <code>XoopsTree</code> used only for one ordered <code>makeMySelBox()</code>,
+the fix loads object nodes and renders an <code>XoopsObjectTree</code> select. Review the generated markup
+and any other scripts that use the global tree. Path and child lookups require manual conversion.</p>
+<p>When the module helper is available, replace <code>xoops_getModuleOption()</code> with
+<code>$helper-&gt;getConfig($key, false)</code> for the same module. The missing-key fallback stays false.
+A separate action uses the current module when the old call omitted the directory.</p>
+<p>For standalone <code>xoops_setCacheTime()</code> calls on a recognized XOOPS template,
+the fix sets <code>cache_lifetime</code> for positive seconds and turns caching off for zero or negative
+values. It evaluates a computed argument once.</p>
 </body>
 </html>

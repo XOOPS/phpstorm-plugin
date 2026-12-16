@@ -1,0 +1,4 @@
+-- ENGINE=MyISAM
+CREATE TABLE demo (title varchar(50) DEFAULT 'ENGINE=MyISAM') ENGINE=InnoDB;
+CREATE TABLE demo_second (id int) ENGINE = InnoDB;
+INSERT INTO demo VALUES ('# ENGINE=MyISAM');

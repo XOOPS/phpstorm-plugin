@@ -14,5 +14,9 @@ created the file itself. An <code>SplFileInfo</code> object's <code>isFile()</co
 itself) is unlinked. A check behind an unrelated <code>&amp;&amp;</code> (<code>if ($a &amp;&amp; !is_file($p)) return;</code>)
 does not count, because a false <code>$a</code> skips it; nor does <code>isFile()</code> before <code>getPath()</code>
 (the containing directory) or <code>isLink()</code> before <code>getRealPath()</code> (the link's target).
+<p>Use <b>Guard unlink() with is_file()</b> in the editor or Inspect Code for standalone calls with
+one positional argument. The action evaluates a computed path once, preserves existing
+<code>@</code> suppression and leaves the surrounding control flow in place.
+Use it for regular files. A dangling symbolic link fails the file check.</p>
 </body>
 </html>

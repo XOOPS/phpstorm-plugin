@@ -139,12 +139,25 @@ object InstallSql {
         else -> e.children.flatMap(::strings)
     }
 
-    /** `-- ` and `#` line comments and block comments blanked, offsets kept. */
+    /** Blank comments and string literals, preserving offsets and simple quoted table names. */
     fun stripComments(text: String): String {
         val out = StringBuilder(text.length)
         var i = 0
         while (i < text.length) {
-            if (text.startsWith("-- ", i) || text[i] == '#') {
+            if (text[i] == '\'' || text[i] == '"' || text[i] == '`') {
+                val quote = text[i]
+                val start = i++
+                while (i < text.length) {
+                    val ch = text[i++]
+                    if (ch == '\\' && i < text.length) i++ else if (ch == quote) break
+                }
+                // Preserve quoted table names for the existing CREATE TABLE checks.
+                val token = text.substring(start, i)
+                if (token.drop(1).dropLast(1).all { it.isLetterOrDigit() || it in "_{}%" }) out.append(token)
+                else repeat(token.length) { out.append(' ') }
+                continue
+            }
+            if (text.startsWith("-- ", i) || text.startsWith("--\t", i) || text[i] == '#') {
                 val end = text.indexOf('\n', i).let { if (it < 0) text.length else it }
                 repeat(end - i) { out.append(' ') }
                 i = end
@@ -175,7 +188,7 @@ object InstallSql {
  * prefixer rewrites only the created table, so the reference dangles and every later write
  * fails with 1452 or is silently dropped under INSERT IGNORE), a hard-coded prefix on the table
  * name (`xoops_`, `{prefix}`, `%s` are not installer tokens), and `ENGINE=MyISAM` (no
- * transactions, no row locks; InnoDB has had FULLTEXT since MySQL 5.6). Report only.
+ * transactions, no row locks; InnoDB has had FULLTEXT since MySQL 5.6).
  */
 class XoopsInstallSqlInspection : LocalInspectionTool() {
     override fun getShortName(): String = "XoopsInstallSql"
@@ -208,14 +221,35 @@ class XoopsInstallSqlInspection : LocalInspectionTool() {
                 // purpose and creates the new ones InnoDB; converting it is a core decision, not a lint.
                 if (XoopsPaths.moduleRoot(file.virtualFile) == null) return
                 for (m in engine.findAll(code)) {
+                    val start = m.range.last + 1 - "MyISAM".length
+                    val startOfStatement = code.lastIndexOf(';', m.range.first) + 1
+                    val statement = code.substring(startOfStatement, m.range.first).trim()
+                    val fixes = if (m.value.startsWith("ENGINE", true) && statement.endsWith(')') &&
+                        InstallSql.createTable.matchAt(statement, 0) != null && !foreignKey.containsMatchIn(statement)) {
+                        arrayOf(UseInnoDbFix())
+                    } else emptyArray()
                     InstallSql.report(
-                        holder, file, TextRange(m.range.first, m.range.last + 1),
+                        holder, file, TextRange(start, m.range.last + 1),
                         "XOOPS: MyISAM has no transactions or row locks — create module tables with ENGINE=InnoDB (FULLTEXT is supported since MySQL 5.6)", isOnTheFly,
-                        ProblemHighlightType.WEAK_WARNING,
+                        ProblemHighlightType.WEAK_WARNING, *fixes,
                     )
                 }
             }
         }
+    }
+}
+
+private class UseInnoDbFix : XoopsFix() {
+    override fun getFamilyName() = "Use InnoDB for new module tables"
+
+    override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
+        val leaf = descriptor.psiElement ?: return
+        val range = descriptor.textRangeInElement?.shiftRight(leaf.textRange.startOffset) ?: return
+        val manager = PsiDocumentManager.getInstance(project)
+        val doc = manager.getDocument(leaf.containingFile) ?: return
+        if (!doc.getText(range).equals("MyISAM", true)) return
+        doc.replaceString(range.startOffset, range.endOffset, "InnoDB")
+        manager.commitDocument(doc)
     }
 }
 

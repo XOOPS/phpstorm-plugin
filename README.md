@@ -1,12 +1,11 @@
 # XOOPS Support — PhpStorm plugin (PSI rebuild)
 
 Kotlin, IntelliJ Platform Gradle Plugin 2.x, PhpStorm 2024.3+ (no until-build cap).
-Version 0.4.0 is a PSI-first rebuild driven by the Publisher field review in
-`../xoops-support/00_docs/` (Addendum §B is the plan this
-release implements).
+[XOOPS Support 1.0.0 Alpha 7](docs/release-notes-1.0.0-alpha.7.md) adds batch QuickFixes for legacy
+modules. Install `xoops-support-1.0.0-alpha.7.zip` via **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
 
 - **[TUTORIAL.md](TUTORIAL.md)** — feature-by-feature walkthrough with expected results
-- **[CHANGELOG.md](CHANGELOG.md)** — release history; rendered into the plugin's "What's New" panel at build time
+- **[CHANGELOG.md](CHANGELOG.md)** — release history
 - **[tasks/todo.md](tasks/todo.md)** — the 0.4.0 plan and its review
 
 ## The contract
@@ -38,11 +37,11 @@ for the next restart. The plugin itself is unload-safe (every extension point it
 `idea.log` shows "loaded without restart in 69 ms" on enable). Two ways to stay live:
 
 1. **Uninstall, then install from disk.** Both steps are dynamic for this plugin.
-2. **Local plugin repository.** `updatePlugins.xml` in this folder points at the current dev zip.
+2. **Local plugin repository.** Create `updatePlugins.xml` in this folder pointing at your development ZIP.
    Settings > Plugins > gear > Manage Plugin Repositories > add
    `file:///<path to this folder>/updatePlugins.xml`, then the Installed
    tab offers "Update", which unloads the old version and loads the new one in place. Each build needs
-   a higher version: `gradlew buildPlugin -PbuildNumber=N` produces `0.7.2.N`; update the `version` and
+   a higher version: `gradlew buildPlugin -PbuildNumber=N` produces `1.0.0-alpha.7.N`; update the `version` and
    `url` in `updatePlugins.xml` to match.
 
 ## Project features (rebuilt from 1.0.0 Alpha 3)
@@ -56,10 +55,14 @@ for the next restart. The plugin itself is unload-safe (every extension point it
 
 ## Inspections (Settings → Editor → Inspections → PHP → XOOPS)
 
-The plugin registers 52 inspections: security (CSRF, superglobals, SQL concatenation, escaping, tokens), the
+The plugin registers 54 inspections covering security (CSRF, superglobals, SQL concatenation, escaping, tokens), the
 database layer (`queryF()`, `exec()` vs `query()`, `isResultSet()` guards, installer SQL), module files and
 bootstrap (`XOOPS_ROOT_PATH` guard, `admin/menu.php` autoloader, form loader, preload globals), templates and
 Smarty (delimiters, registration, Smarty 3 / 5 migrations), language files, and deprecated core APIs.
+
+For old modules, run **Legacy XOOPS module PHP conventions** together with the include and deprecated API
+inspections. **Optional HTML output and native escaping migration** is off by default because native escaping can
+change how a page renders. Review the output before applying it across a module.
 
 **[INSPECTIONS.md](INSPECTIONS.md)** lists every one of them with its default level, what it reports, what the
 quick-fix changes and when it stays silent. It is written from the same descriptions PhpStorm shows in the
@@ -73,7 +76,7 @@ from 0.3. The plugin currently includes eight live templates.
 ```
 cd phpstorm-plugin
 ./gradlew test            # golden-file suite + descriptor consistency
-./gradlew buildPlugin     # build/distributions/xoops-support-1.0.0-alpha.6.1.zip
+./gradlew buildPlugin     # build/distributions/xoops-support-1.0.0-alpha.7.zip
 ./gradlew runIde          # sandboxed PhpStorm with the plugin installed
 ```
 

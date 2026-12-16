@@ -1,8 +1,28 @@
 # XOOPS Support Changelog
 
-Marketplace plugin `org.xoops.plugin.support`. Versions 0.4.0 to 0.7.2 below are the development line of this
-rebuild; it ships as **1.0.0 Alpha 4**, the successor of the 1.0.0 Alpha 3 release of the previous code base
-(https://github.com/XOOPS/phpstorm-plugin).
+Marketplace plugin `org.xoops.plugin.support`. Versions 0.4.0 through 0.7.2 document the rebuild first
+released as 1.0.0 Alpha 4.
+
+## 1.0.0-alpha.7 — 1.0.0 Alpha 7
+
+Two new inspections bring the total to 54. See the [Alpha 7 release notes](docs/release-notes-1.0.0-alpha.7.md)
+for installation and batch review guidance.
+
+- **Legacy PHP conventions** previews handler renames across declarations and references, modernizes
+  `xoops_getHandler()` calls, removes obsolete references and updates handler constructor types.
+  It also covers template selection, fetch loops, database failure checks, short echo tags, the
+  `sitename` key and XOOPS homepage links.
+- **HTML output and native escaping** offers `htmlspecialchars()` and HTML void tag fixes.
+  This inspection is off by default because the rendered output can change.
+- **Module files** get separate actions for local includes, paths in copied modules and the XOOPS
+  copyright and GPL header. Enabling strict types is optional.
+- **Database fixes** migrate factory calls, guard supported nested fetches, recognize SQL built
+  with appended statements and update MyISAM clauses in installer files to InnoDB.
+- **Core API fixes** migrate supported sanitizer calls, single-use `XoopsTree` dropdowns, module
+  options and template cache settings. The cache fix disables caching for nonpositive lifetimes.
+- **Request and file handling** now covers numeric request IDs, redundant `isset($_GET)` and
+  `isset($_POST)` wrappers, and standalone `unlink()` calls. The `is_file()` guard checks the same
+  path and evaluates computed paths once.
 
 ## 1.0.0-alpha.6.1
 
